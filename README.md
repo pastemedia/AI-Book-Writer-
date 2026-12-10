@@ -1,22 +1,36 @@
 # AI Book Writer
 
-AI Book Writer is an author workspace for planning, writing, designing, and preparing books for publication. Manuscript chapters use semantic HTML. Print layouts support editable pages, master pages, and linked assets.
+AI Book Writer is a private workspace for taking a book from outline to proof. Write and revise chapters, design covers and interiors, and export files for print or ebook submission. Import an editable Omega Book Studio project or start with a book template.
 
-[Project site](https://writer.omegaoffsetprinters.in/) · [Open the hosted workspace](https://writer.omegaoffsetprinters.in/app) · [Companion skills](companion-skills/README.md) · [Deployment guide](DEPLOYMENT.md) · [Roadmap](docs/ROADMAP.md)
+[Public website](https://writer.omegaoffsetprinters.in/) · [Author sign-in](https://writer.omegaoffsetprinters.in/app) · [Companion release](https://github.com/pastemedia/AI-Book-Writer-/releases/tag/companion-skills-v1.0.0) · [Self-hosting guide](DEPLOYMENT.md)
 
-## What you can do
+## Book workflow
 
-- Start with a novel, nonfiction, textbook, cookbook, memoir, children’s picture book, or poetry template.
-- Plan a book, import BookForge Studio `.ob` v0.1.0 projects, and revise chapters in visual and HTML editors.
-- Review and import Omega Book Studio packages, then download an editable project ZIP or the original source.
-- Set trim, margins, and typography. Use GrapesJS to compose pages and covers, and reuse designs with saved layouts and master pages.
-- Type Meitei/Manipuri in Meitei Mayek or Bengali script with built-in Unicode keyboards.
-- Generate PDF proofs, export EPUB and HTML, and package cover art and edition files for manual submission.
-- Create private author libraries and optionally connect a ChatGPT client over MCP with OAuth for proposed edits and proof requests.
+| Step | What you can do |
+| --- | --- |
+| Plan | Start with a novel, nonfiction, textbook, cookbook, memoir, picture book, or poetry template. Set the book’s metadata, chapter order, and trim. |
+| Write | Draft and revise in the visual or semantic HTML editor. Use built-in Unicode keyboards for Meitei/Manipuri in Meitei Mayek and Bengali scripts. |
+| Design | Set typography and margins. Compose covers and interior pages with GrapesJS, and apply saved layouts and master pages throughout a book. |
+| Proof and export | Review layout and preflight, then export a PDF proof, reflowable EPUB, editable HTML, cover JPEG, or edition package. Submit production files through your chosen publisher. |
+
+In the hosted workspace, your account gives you access to your own books, assets, and proofs. For a new title, choose **New book → Book template**. To apply a preset to an existing book, use **Design → Interior → Interior style**. This updates typography and styling while retaining the book’s sections, trim, and custom CSS.
+
+## Import an existing book
+
+- **Omega Book Studio**. Choose **Import Omega project** and select a `.zip` or `.obstudio` file with a `project.json` manifest. Review the cover, reading order, and trim before creating the book. Under **Publish**, use **Omega project ZIP** to export supported edits or **Original Omega package** to download the original file. [Omega package guide](docs/OMEGA_PROJECTS.md)
+- **BookForge Studio**. Choose **Import BookForge** to create a new book from a `.ob` v0.1.0 export with metadata, ordered chapters, and print settings. Set the trim for your edition and recheck it if the source used bleed.
+
+## Companion skills
+
+**AI Book Writer Companion** bundles eight book skills with an AI Book Writer handoff skill. Use them for manuscript drafting and revision, cover and interior design, children’s books, comics and manga, cookbooks, serialized web novels, and NEP-aligned textbooks. The handoff skill helps validate editable Omega project ZIPs before you import them.
+
+[Download the companion ZIP](https://github.com/pastemedia/AI-Book-Writer-/releases/download/companion-skills-v1.0.0/AI-Book-Writer-Companion-v1.0.0.zip) · [Browse all nine skills and installation instructions](companion-skills/README.md)
+
+Use a skill to prepare material and files. To have ChatGPT propose chapter edits or request proofs inside your private workspace, configure the optional OAuth-secured MCP connection below.
 
 ## Run locally
 
-Install Node.js 24 or newer and Chromium, then clone this repository and run the following from its root:
+Install Node.js 24 or newer. Install Chromium or a compatible browser to generate PDF proofs. Run these commands from the repository root.
 
 ```sh
 npm ci
@@ -25,13 +39,7 @@ cp .env.example .env
 npm start
 ```
 
-On PowerShell, use `Copy-Item .env.example .env` in place of `cp .env.example .env`. Open [localhost:3000/app](http://localhost:3000/app) and use the local development owner. Set `CHROMIUM_PATH` to the absolute path of your browser executable if needed. For frontend development, run `npm run dev` in a second terminal. Vite proxies API requests to port 3000.
-
-Choose a **Book template** in **New book** to start with a suggested trim, typography, and editable sections. For an existing book, choose **Design → Interior → Interior style** and save to apply the template’s typography and styling while keeping the book’s sections, trim, and custom CSS.
-
-Use **Import BookForge** for `.ob` v0.1.0 exports. That format carries metadata, ordered chapters, and print settings. Import creates a new project. Set trim explicitly for a new edition and recheck the original template if an imported book used bleed.
-
-Use **Import Omega project** for manifest-based `.zip` and `.obstudio` packages. Review the cover, chapter order, and trim before importing. See the [Omega project workflow](docs/OMEGA_PROJECTS.md) for supported content and export behavior.
+Open the loopback workspace with the local development owner. On Windows, `Copy-Item .env.example .env` also works in PowerShell. Set `CHROMIUM_PATH` to the absolute path to your compatible browser executable if needed. For frontend development, run `npm run dev` in a second terminal. Vite proxies API requests to port 3000. [Local workspace](http://localhost:3000/app)
 
 ## Host privately and connect ChatGPT
 
@@ -75,10 +83,6 @@ Open **Design → Page composition** or **Design → Cover**, then choose **Visu
 
 The app stores editable GrapesJS page data built from the same validated HTML and scoped CSS that it exports. GrapesJS Core is distributed under its BSD license. The license notice ships at `/licenses/grapesjs.txt`.
 
-## Verify
-
-Run `npm run build`, start the app, create an example book, and download an EPUB and PDF proof. Check that saved projects survive a restart. Open an exported HTML ZIP through its `index.html` and validate production EPUBs with EPUBCheck.
-
 ## Indian-language typing
 
 In **Write → Visual → Indian language typing**, choose **Meitei / Manipuri — Meitei Mayek** or **Meitei / Manipuri — Bengali script** for the in-app Unicode character keyboard. You can also use your system input method or paste existing Unicode. Choose the matching script in **Plan** to set the book's language tag. HTML, print PDF, and EPUB use bundled Noto Meetei Mayek and Bengali fonts.
@@ -86,6 +90,12 @@ In **Write → Visual → Indian language typing**, choose **Meitei / Manipuri �
 To test Pramukh IME, set `PRAMUKH_IME_FILES` to the absolute path of your licensed `pramukhime.js` outside this checkout and restart. The SDK runs in a separate typing tab with no network access, then inserts Unicode at the chapter cursor. With a compatible SDK, all 24 keyboard choices from the vendor selector are available, including separate Marathi scripts. The SDK's Bengali-script `manipuri` option is Bishnupriya Manipuri. Use the Meitei Bengali-script character keyboard for direct entry of Meitei in that script.
 
 The Pramukh SDK is distributed separately. Use a license that covers your deployment before enabling it. The Unicode input and Noto fonts work independently of the SDK.
+
+## Documentation and checks
+
+- Follow the [author workflow](docs/AUTHOR_WORKFLOW.md) from book brief to submission.
+- Review the [feature reference](docs/FEATURES.md) and [roadmap](docs/ROADMAP.md).
+- Run `npm test` and `npm run build` when changing the app. For an export check, create an example book, download an EPUB and PDF proof, and confirm the project survives an app restart. Open an exported HTML ZIP through `index.html` and validate production EPUBs with EPUBCheck.
 
 ## License
 
