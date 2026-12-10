@@ -10,10 +10,10 @@ export function starterLayouts(panel, photo) {
     titlePage,
     {
       id: 'editorial', label: 'Editorial cover',
-      html: `<section style="background-color:#263d34;color:#fff9e9;padding:9%">
+      html: `<section data-layout="editorial" style="background-color:var(--book-accent,#263d34);color:#fff9e9;padding:9%">
         <p style="letter-spacing:2px">SERIES NAME</p>
-        <h1 style="font-size:2.75em;line-height:1.05">Book title</h1>
-        <p>Subtitle</p>${image}<hr><p>Author name</p>
+        <h1 data-layout-field="title" style="font-size:2.75em;line-height:1.05">Book title</h1>
+        <p data-layout-field="subtitle">Subtitle</p>${image}<hr><p data-layout-field="author">Author name</p>
       </section>`,
     },
   ]
@@ -37,7 +37,7 @@ export function starterLayouts(panel, photo) {
     titlePage,
     {
       id: 'recipe', label: 'Recipe page',
-      html: `<section><h1>Recipe title</h1><p>Serves 4 · Prep 15 min · Cook 30 min</p>
+      html: `<section data-layout="recipe"><h1 data-layout-field="title">Recipe title</h1><p data-layout-field="timing">Serves 4 · Prep 15 min · Cook 30 min</p>
         ${image}<div class="layout-columns">
           <div class="layout-column"><h2>Ingredients</h2><ul><li>Add an ingredient and quantity.</li></ul></div>
           <div class="layout-column"><h2>Method</h2><ol><li>Describe the first step.</li></ol></div>

@@ -67,6 +67,12 @@ Use **Design** to set trim and type, upload images with alternative text and cre
 
 Enter the printer’s spine and bleed in **Cover** after saving the final interior settings. A subsequent manuscript or layout change invalidates earlier wrap confirmation. The editor flags displaced page overrides for reassignment. Oversized blocks appear in preflight so you can resize or split them. Export editable HTML, a typeset PDF proof, reflowable EPUB, front-cover JPEG, and an edition package for manual upload. Print proofs require the current platform template checks, color and font review, and visual inspection at the chosen trim before submission.
 
+### AI design review and book design systems
+
+Under **Design → Start design brief**, choose a cover, chapter opener, textbook, or recipe workflow and copy its brief to an authorized MCP client. The client can read the current artboard with `get_visual_artboard` and submit editable HTML/CSS with `propose_visual_artboard` using its returned target and revision. Open **Design review** to compare the saved and proposed artboards. Apply the proposal as submitted or open it in GrapesJS, edit it, and apply the edited version. A proposal based on a changed artboard requires a new review against the current revision.
+
+Under **Design → Interior → Book design system**, set the book’s fonts, palette, spacing, and artwork guidance. Choose **Save design** to use the system in the builder, previews, exports, and MCP context. Export and import the JSON system to reuse it in another book, or download `DESIGN.md` and `tokens.css` for an external workflow. The editorial cover and recipe templates expose common changes under **Layout controls** in the GrapesJS inspector.
+
 ### Reusable layouts and master pages
 
 In **Page composition** or **Cover**, name a composition and choose **Save as layout**, then **Save design**. Use **Saved layouts** to insert an editable copy on another compatible artboard in the same book. Page layouts can also be used as starting points for masters.

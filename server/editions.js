@@ -1,3 +1,4 @@
+import { designTokens } from '../shared/design-system.js'
 import { chapterGroup, chapterThemeCss } from '../shared/chapter-theme.js'
 import { exportWord, printNotes, renderedNotes } from './manuscript.js'
 import {
@@ -85,8 +86,10 @@ ${chapterThemeCss(d.chapterTheme, '.flow .chapter-heading')}
 .print-footnotes:empty{display:none}
 .print-footnotes p{margin:0 0 .25em}
 .flow a[role="doc-noteref"],.print-footnotes a{color:inherit;text-decoration:none}
+${designTokens(d.designSystem, '.page')}
+${d.designSystem ? '.page{background:var(--book-paper);color:var(--book-ink)}.flow{font-family:var(--book-body-font),'+indicFamilies+',serif}.flow :is(h1,h2,h3,h4){font-family:var(--book-heading-font),'+indicFamilies+',serif}' : ''}
 ${d.css}
-${visualLayoutStyle(d.font, d.size, d.leading)}
+${visualLayoutStyle(d.font, d.size, d.leading, d.designSystem)}
 .page>.visual-layout{position:absolute;top:${d.top}mm;right:${d.outside}mm;bottom:${d.bottom}mm;left:${d.inside}mm;overflow:hidden;isolation:isolate}
 .page.verso>.visual-layout{right:${d.inside}mm;left:${d.outside}mm}`
 }
@@ -318,12 +321,15 @@ function chapterHeading(ch, previous) {
     : groupHeading + heading
 }
 function ebookCss(book, prefix) {
-  return indicFontCss(prefix) +
+  const system = book.design.designSystem
+  return indicFontCss(prefix) + designTokens(system) +
     `body{line-height:1.5;font-family:${indicFamilies},serif}
     img{max-width:100%;height:auto}
     img[data-wrap="left"]{float:left;width:45%;margin:0 .75em .5em 0}
     img[data-wrap="right"]{float:right;width:45%;margin:0 0 .5em .75em}
     figure{margin-inline:0}
+    ${system ? `body{font-family:var(--book-body-font),${indicFamilies},serif;color:var(--book-ink);background:var(--book-paper)}
+      :is(h1,h2,h3,h4){font-family:var(--book-heading-font),${indicFamilies},serif}` : ''}
     ${chapterThemeCss(book.design.chapterTheme, '.chapter-heading')}`
 }
 export function ebookPreview(book, section, scale) {
@@ -839,7 +845,7 @@ function coverArt(book, wrap, urls, fontPrefix = null) {
         ['front', bleed + width + spine, width],
       ]
     : [['front', 0, width]]
-  const css = `${indicFontCss(fontPrefix)}@page{size:${full}mm ${height + 2 * bleed}mm;margin:0}body{margin:0}.cover{position:relative;width:${full}mm;height:${height + 2 * bleed}mm;background:#f1e7d4;overflow:hidden}.panel{position:absolute;top:${bleed}mm;height:${height}mm}.layer{position:absolute;white-space:pre-wrap;overflow-wrap:anywhere;font-family:Georgia,${indicFamilies},serif;line-height:1.12}.layer img{display:block;width:100%}`
+  const css = `${indicFontCss(fontPrefix)}@page{size:${full}mm ${height + 2 * bleed}mm;margin:0}body{margin:0}.cover{position:relative;width:${full}mm;height:${height + 2 * bleed}mm;background:${book.design.designSystem?.paper || '#f1e7d4'};overflow:hidden}.panel{position:absolute;top:${bleed}mm;height:${height}mm}.layer{position:absolute;white-space:pre-wrap;overflow-wrap:anywhere;font-family:Georgia,${indicFamilies},serif;line-height:1.12}.layer img{display:block;width:100%}`
   return {
     css:
       css +
@@ -847,6 +853,7 @@ function coverArt(book, wrap, urls, fontPrefix = null) {
         book.design.font,
         book.design.size,
         book.design.leading,
+        book.design.designSystem,
       ) +
       '.panel>.visual-layout{position:absolute;inset:0;overflow:hidden;isolation:isolate}' +
       coverPanels
@@ -865,6 +872,13 @@ function coverArt(book, wrap, urls, fontPrefix = null) {
         .join('') +
       '</main>',
   }
+}
+export function designArtboardPreview(book, size, artboard, cover = false) {
+  const css = `body{margin:0}.visual-layout{position:relative;width:${size.widthMm}mm;height:${size.heightMm}mm;overflow:hidden;background:${book.design.designSystem?.paper || (cover ? '#f1e7d4' : '#fff')}}`
+    + visualLayoutStyle(book.design.font, book.design.size, book.design.leading, book.design.designSystem)
+    + visualCss(artboard, 'review')
+  const content = artboard || { html: '<p>This artboard is empty.</p>' }
+  return document(book, 'Visual artboard', visualMarkup(content, 'review', getUrls(book, 'data')), css)
 }
 export function coverPanelPreview(book, panel, width) {
   need(coverPanels.includes(panel), 'Unknown cover panel.', 404)

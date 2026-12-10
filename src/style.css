@@ -1799,3 +1799,35 @@ input.chapter-title {
   .builder-workspace { grid-template-rows: minmax(0, 1fr) auto; }
   .builder-canvas-controls { padding-block: 4px; gap: 3px; }
 }
+
+.design-system-sample {
+  margin: 12px 0;
+  border-left: 4px solid;
+}
+.book-design-system .chapter-theme-rule { margin: 8px 0; }
+.design-review-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 14px 0;
+}
+.design-review-side {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #f7f6f0;
+}
+.design-review-side h3 { margin: 0 0 10px; font-size: .9rem; }
+.design-review-frame { position: relative; overflow: hidden; }
+.design-review-frame iframe {
+  position: absolute;
+  top: 0;
+  border: 0;
+  transform-origin: top left;
+  background: white;
+}
+.design-review-actions { justify-content: flex-end; }
+@media (max-width: 620px) {
+  .design-review-pair { grid-template-columns: minmax(0, 1fr); }
+  .design-review-side { padding: 7px; }
+}

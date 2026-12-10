@@ -84,6 +84,7 @@ export default function VisualLayoutBuilder({
   guidesVisible,
   onToggleGuides,
   onSave,
+  approval = false,
   onClose,
 }) {
   const shell = useRef(null)
@@ -119,8 +120,9 @@ export default function VisualLayoutBuilder({
         book.design.font,
         book.design.size,
         book.design.leading,
+        book.design.designSystem,
       ) +
-      'body{margin:0;min-height:100vh;background:white}'
+      'body{margin:0;min-height:100vh;background:var(--book-paper,white)}'
     const instance = grapesjs.init({
       container: shell.current,
       height: '100%',
@@ -422,6 +424,12 @@ export default function VisualLayoutBuilder({
     )
   }
 
+  const instance = ready ? editor.current : null
+  const selected = instance?.getSelected()
+  const layouts = instance?.getWrapper().find('[data-layout]') || []
+  const focusedLayout = layouts.find((item) =>
+    selected && (item === selected || item.getEl()?.contains(selected.getEl()))) || layouts[0]
+
   return (
     <div className="visual-builder">
       <header className="builder-toolbar">
@@ -461,7 +469,7 @@ export default function VisualLayoutBuilder({
           {ready && <span role="status">{history.dirty ? 'Unsaved changes' : 'No unsaved changes'}</span>}
           <button className="button primary" disabled={!ready || saving} onClick={() => save()}>
             <Check size={16} aria-hidden="true" />
-            {saving ? 'Saving…' : 'Save artboard'}
+            {saving ? 'Saving…' : approval ? 'Apply edited design' : 'Save artboard'}
           </button>
         </div>
       </header>
@@ -516,7 +524,7 @@ export default function VisualLayoutBuilder({
                 </button>
               ))}
             </div>
-            <h2>Saved layouts</h2>
+            {!approval && <><h2>Saved layouts</h2>
             {reusableLayouts.length > 0 && (
               <ul className="builder-saved-layouts">
                 {reusableLayouts.map(({ id, name, builder }) => (
@@ -541,7 +549,7 @@ export default function VisualLayoutBuilder({
                   Save artboard as layout
                 </button>
               </form>
-            )}
+            )}</>}
           </div>
           <div className="builder-library-panel" hidden={library !== 'Layers'}>
             <h2>Layer order</h2>
@@ -611,6 +619,7 @@ export default function VisualLayoutBuilder({
               </select>
             </label>
           )}
+          {focusedLayout && <FocusedLayoutControls key={focusedLayout.getId()} component={focusedLayout} />}
           <div ref={styles} hidden={!selection} />
           <details className="builder-traits" hidden={!selection}>
             <summary>Element attributes</summary>
@@ -620,5 +629,59 @@ export default function VisualLayoutBuilder({
         </aside>
       </div>
     </div>
+  )
+}
+
+function FocusedLayoutControls({ component }) {
+  const [, setControlRevision] = useState(0)
+  function style(target, properties) {
+    target.addStyle(properties)
+    setControlRevision((previous) => previous + 1)
+  }
+  const type = component.getAttributes()['data-layout']
+  if (type !== 'editorial' && type !== 'recipe') return null
+  const fields = type === 'editorial'
+    ? [['title', 'Cover title'], ['subtitle', 'Cover subtitle'], ['author', 'Author name']]
+    : [['title', 'Recipe title'], ['timing', 'Yield and timing']]
+  const image = component.find('img')[0]
+  const columns = component.find('.layout-column')
+  const accent = component.getStyle()['background-color']
+  return (
+    <details className="builder-traits" open>
+      <summary>Layout controls</summary>
+      {fields.map(([key, label]) => {
+        const field = component.find(`[data-layout-field="${key}"]`)[0]
+        return field && <label key={key} className="field">
+          <span>{label}</span>
+          <input value={field.getEl()?.textContent || ''} maxLength={300}
+            onChange={(event) => field.components(encode(event.target.value))} />
+        </label>
+      })}
+      {type === 'editorial' && <label className="field"><span>Cover accent</span>
+        <input type="color" value={/^#[0-9a-f]{6}$/i.test(accent) ? accent
+          : '#263d34'} onChange={(event) => style(component, { 'background-color': event.target.value })} />
+      </label>}
+      {image && <>
+        <label className="field"><span>Photo crop</span>
+          <select value={image.getStyle()['object-position'] || 'center'}
+            onChange={(event) => style(image, { 'object-position': event.target.value })}>
+            <option>center</option><option>top</option><option>bottom</option>
+          </select>
+        </label>
+        {type === 'recipe' && <label className="field"><span>Photo height (em)</span>
+          <input type="range" min="4" max="18" step="1" value={parseFloat(image.getStyle().height) || 10}
+            onChange={(event) => style(image, { height: event.target.value + 'em' })} />
+        </label>}
+      </>}
+      {type === 'recipe' && columns.length === 2 && <label className="field"><span>Ingredients column share</span>
+        <input type="range" min="30" max="70" step="5"
+          value={parseFloat(columns[0].getStyle()['flex-grow']) || 50}
+          onChange={(event) => {
+            const share = Number(event.target.value)
+            columns[0].addStyle({ 'flex-grow': String(share) })
+            style(columns[1], { 'flex-grow': String(100 - share) })
+          }} />
+      </label>}
+    </details>
   )
 }

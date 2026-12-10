@@ -1,3 +1,4 @@
+import { normalizeDesignSystem } from '../shared/design-system.js'
 import { accountId } from './account-context.js'
 import { coverPanels } from '../shared/visual-layout.js'
 import { masterScopes } from '../shared/master-pages.js'
@@ -61,7 +62,7 @@ export function cleanHtml(html, layout = false, preserveClasses = layout) {
       'col',
     ],
     allowedAttributes: {
-      '*': ['id', 'lang', 'dir', ...(preserveClasses ? ['class'] : []), ...(layout ? ['title', 'data-running'] : [])],
+      '*': ['id', 'lang', 'dir', ...(preserveClasses ? ['class'] : []), ...(layout ? ['title', 'data-running', 'data-layout', 'data-layout-field'] : [])],
       a: layout ? ['title'] : ['href', 'title'],
       img: ['src', 'alt', 'title', 'width', 'height', 'data-wrap'],
       td: ['colspan', 'rowspan'],
@@ -105,7 +106,7 @@ export function cleanCss(value) {
   need(!css.includes('<'), 'CSS cannot contain HTML.')
   return css
 }
-function cleanBuilder(value) {
+export function cleanBuilder(value) {
   if (!value) return undefined
   const html = cleanHtml(value.html, true)
   const css = cleanCss(value.css)
@@ -199,6 +200,8 @@ export function designSettings(input = {}, previous = defaults) {
     result.chapterThemes = input.chapterThemes.slice(0, 25)
       .filter((item) => string(item?.name, 80).trim() && item.theme)
       .map(({ name, theme }) => ({ name: string(name, 80).trim(), theme: chapterTheme(theme) }))
+  if (input.designSystem !== undefined)
+    result.designSystem = input.designSystem === null ? null : normalizeDesignSystem(input.designSystem)
   if (input.css !== undefined) result.css = cleanCss(input.css)
   if (input.overrides && typeof input.overrides === 'object') {
     result.overrides = Object.fromEntries(
@@ -512,6 +515,7 @@ export function safeBook(book) {
     ...(omega ? { omega: { layoutMode: omega.layoutMode, warnings: omega.warnings } } : {}),
     chapters: chapters(book),
     proposals: book.proposals.map(({ html, ...proposal }) => proposal),
+    designProposals: (book.designProposals || []).map(({ source, ...proposal }) => proposal),
   }
 }
 export function saveOmegaBook({ metadata, dimensions, chapters: entries, assets, omega, archive }) {

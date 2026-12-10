@@ -1,3 +1,4 @@
+import { BookDesignSystem, DesignLauncher, DesignReview } from './DesignStudio.jsx'
 import { chapterGroup, chapterThemeCss } from '../shared/chapter-theme.js'
 import { readDraft, storeDraft, clearDraft } from './offline-drafts.js'
 import { PrintGuideLegend, PrintGuideOverlay, PrintGuideToggle } from './PrintGuides.jsx'
@@ -2293,6 +2294,8 @@ function ChapterTheme({ value, onChange, presets, onPresets }) {
 }
 
 function Design({ book, update, report, notify }) {
+  const [reviewOpen, setReviewOpen] = useState(false)
+  const [launcherOpen, setLauncherOpen] = useState(false)
   const [builderOpen, setBuilderOpen] = useState(false)
   const [guidesVisible, setGuidesVisible] = useState(true)
   const [snap, setSnap] = useState(false)
@@ -2780,6 +2783,26 @@ function Design({ book, update, report, notify }) {
     await refreshLayout()
     notify(name ? 'Artboard and layout saved' : 'Artboard saved')
   }
+  if (reviewOpen) return (
+    <DesignReview book={book} layout={layout} api={api} onClose={() => setReviewOpen(false)}
+      onApplied={(saved, target, action) => {
+        if (action === 'accept') setDesign((local) => {
+          if (target.kind === 'cover') return {
+            ...local,
+            coverBuilders: { ...local.coverBuilders, [target.panel]: saved.design.coverBuilders[target.panel] },
+          }
+          const field = target.kind === 'master' ? 'masters' : 'overrides'
+          const key = target.kind === 'master' ? target.scope : target.pageKey
+          return { ...local, [field]: { ...local[field], [key]: {
+            ...local[field]?.[key], builder: saved.design[field][key].builder,
+          } } }
+        })
+        update(saved)
+        setReviewOpen(false)
+        void refreshLayout()
+        notify(action === 'accept' ? 'Design applied' : 'Design rejected')
+      }} />
+  )
   if (builderOpen) {
     const width = canCover
       ? canvasWidth
@@ -2827,6 +2850,12 @@ function Design({ book, update, report, notify }) {
           </p>
         </div>
         <div className="actions">
+          <Button onClick={() => setReviewOpen(true)}>
+            Design review
+            {(book.designProposals || []).filter(({ status }) => status === 'pending').length > 0 &&
+              <span className="count">{book.designProposals.filter(({ status }) => status === 'pending').length}</span>}
+          </Button>
+          <Button icon={Sparkles} onClick={() => setLauncherOpen(true)}>Start design brief</Button>
           {editingLayer && (
             <Button
               icon={LayoutTemplate}
@@ -2846,6 +2875,11 @@ function Design({ book, update, report, notify }) {
           </Button>
         </div>
       </div>
+      {launcherOpen && (
+        <Modal title="Start design brief" close={() => setLauncherOpen(false)}>
+          <DesignLauncher book={book} pageNumber={index + 1} />
+        </Modal>
+      )}
       <div className="design-bar">
         <div className="segmented">
           {[
@@ -2965,6 +2999,7 @@ function Design({ book, update, report, notify }) {
                     onDrop={dropBlock}
                     ref={canvas}
                     style={{
+                      backgroundColor: design.designSystem?.paper,
                       width: canvasWidth + 'mm',
                       height: design.height + 'mm',
                     }}
@@ -3475,6 +3510,8 @@ function Design({ book, update, report, notify }) {
                     {bookTemplates[design.theme].description}
                   </p>
                 )}
+                <BookDesignSystem value={design.designSystem}
+                  onChange={(value) => tweak('designSystem', value)} />
                 <ChapterTheme value={design.chapterTheme} onChange={(value) => tweak('chapterTheme', value)}
                   presets={design.chapterThemes || []} onPresets={(value) => tweak('chapterThemes', value)} />
                 <div className="form-grid">
