@@ -2451,7 +2451,7 @@ function Design({ book, update, report, notify }) {
       }}
     />
   )
-  async function saveBuilder(builder) {
+  async function saveBuilder(builder, name) {
     const nextDesign = canCover
       ? {
           ...design,
@@ -2464,12 +2464,21 @@ function Design({ book, update, report, notify }) {
             [pageKey]: { ...pageDesign, builder },
           },
         }
+    if (name) {
+      if (!builder.html.trim()) throw new Error('Add content before saving a layout.')
+      if ((design.savedLayouts || []).length >= 50)
+        throw new Error('This book can hold up to 50 saved layouts.')
+      nextDesign.savedLayouts = [
+        ...(design.savedLayouts || []),
+        { id: crypto.randomUUID(), name, panel: layoutPanel, layers: [], css: '', builder },
+      ]
+    }
     const saved = await api(endpoint + '/design', 'PATCH', nextDesign)
     setDesign(saved.design)
     update(saved)
     setBuilderOpen(false)
     await refreshLayout()
-    notify('Artboard saved')
+    notify(name ? 'Artboard and layout saved' : 'Artboard saved')
   }
   if (builderOpen) {
     const current = canCover
@@ -2494,6 +2503,9 @@ function Design({ book, update, report, notify }) {
             width={Math.max(1, width)}
             height={Math.max(1, height)}
             current={current}
+            panel={layoutPanel}
+            reusableLayouts={savedLayouts.filter((item) => item.builder && !item.layers.length && !item.css)}
+            layoutLimitReached={(design.savedLayouts || []).length >= 50}
             guides={builderGuides}
             guideAnchor={canCover ? trim : builderGuides.find((guide) => guide.kind === 'content')}
             guidesVisible={guidesVisible}

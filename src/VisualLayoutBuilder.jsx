@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  AlignLeft, ArrowLeft, BookOpenText, Check, Columns2, FileText, Heading,
+  AlignLeft, ArrowLeft, Check, Columns2, FileText, Heading,
   Image, Layers, LayoutPanelTop, List, Maximize, Minus, Plus, Quote,
   Redo2, SeparatorHorizontal, SlidersHorizontal, Trash2, Undo2,
 } from 'lucide-react'
@@ -9,6 +9,7 @@ import 'grapesjs/dist/css/grapes.min.css'
 import mayek from '@fontsource/noto-sans-meetei-mayek/files/noto-sans-meetei-mayek-meetei-mayek-400-normal.woff2?url'
 import bengali from '@fontsource/noto-sans-bengali/files/noto-sans-bengali-bengali-400-normal.woff2?url'
 import { PrintGuideLegend, PrintGuideOverlay, PrintGuideToggle } from './PrintGuides.jsx'
+import { starterLayouts } from './starter-layouts.js'
 import { visualLayoutStyle } from '../shared/visual-layout.js'
 
 const blocks = [
@@ -35,21 +36,9 @@ const blocks = [
   ['divider', 'Divider', SeparatorHorizontal, '<hr>'],
   ['list', 'List', List, '<ul><li>First item</li><li>Second item</li></ul>'],
 ]
-const starterLayouts = [
-  [
-    'Chapter opener',
-    BookOpenText,
-    '<section><p>CHAPTER ONE</p><h1>Chapter title</h1><hr><p>Open your chapter here.</p></section>',
-  ],
-  [
-    'Title page',
-    FileText,
-    '<section style="text-align:center;padding:18% 8%"><h1>Book title</h1><p>Subtitle</p><hr><p>Author name</p></section>',
-  ],
-]
-
 const libraries = [
   ['Blocks', LayoutPanelTop],
+  ['Layouts', FileText],
   ['Layers', Layers],
   ['Images', Image],
 ]
@@ -86,6 +75,9 @@ export default function VisualLayoutBuilder({
   height,
   current,
   artboardLabel,
+  panel,
+  reusableLayouts,
+  layoutLimitReached,
   guides,
   guideAnchor,
   guidesVisible,
@@ -103,12 +95,17 @@ export default function VisualLayoutBuilder({
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [library, setLibrary] = useState('Blocks')
+  const [templateImage, setTemplateImage] = useState('')
+  const [layoutName, setLayoutName] = useState('')
   const [selection, setSelection] = useState('')
   const [history, setHistory] = useState(initialHistory)
   const [zoom, setZoom] = useState(100)
   const [fit, setFit] = useState(true)
   const [guideBounds, setGuideBounds] = useState(null)
   const assetPath = '/api/books/' + book.id + '/assets/'
+  const chosenImage = book.assets.find((item) => item.id === templateImage)
+  const templates = starterLayouts(panel, chosenImage && imageMarkup(chosenImage, 'layout-starter-image'))
+  const usesPhoto = templates.some(({ id }) => ['editorial', 'recipe', 'photo'].includes(id))
   useEffect(() => {
     const fontStyle = `@font-face{font-family:'Noto Sans Meetei Mayek';src:url('${new URL(mayek, location.origin).href}') format('woff2');unicode-range:U+AAE0-AAFF,U+ABC0-ABFF}
     @font-face{font-family:'Noto Sans Bengali';src:url('${new URL(bengali, location.origin).href}') format('woff2');unicode-range:U+0980-09FF,U+1CD0-1CFF}`
@@ -346,7 +343,7 @@ export default function VisualLayoutBuilder({
     dragged.current = true
     insert(html, { x: event.clientX, y: event.clientY })
   }
-  async function save() {
+  async function save(name = '') {
     if (!editor.current || saving) return
     setSaving(true)
     setError('')
@@ -354,17 +351,26 @@ export default function VisualLayoutBuilder({
       await onSave({
         html: editor.current.getHtml().replace(assetPattern, '/asset/'),
         css: editor.current.getCss({ avoidProtected: true }) || '',
-      })
+      }, name)
     } catch (error) {
       setError(error.message)
     } finally {
       setSaving(false)
     }
   }
-  function insertImage(image) {
-    insert(
-      `<figure><img src="${assetPath + image.id}" alt="${encode(image.alt)}"><figcaption>${encode(image.name)}</figcaption></figure>`,
-    )
+  function imageMarkup(image, className = '') {
+    return `<figure${className ? ` class="${className}"` : ''}><img src="${assetPath + image.id}" alt="${encode(image.alt)}"><figcaption>${encode(image.name)}</figcaption></figure>`
+  }
+
+  function insertSaved(builder) {
+    const instance = editor.current
+    if (instance.getWrapper().components().length) {
+      setError('Open an empty artboard to insert a saved layout.')
+      return
+    }
+    setError('')
+    instance.setStyle(builder.css || '')
+    insert(builder.html.replaceAll('src="/asset/', 'src="' + assetPath))
   }
 
   function blockTile(key, label, Icon, html) {
@@ -422,7 +428,7 @@ export default function VisualLayoutBuilder({
         </div>
         <div className="builder-save">
           {ready && <span role="status">{history.dirty ? 'Unsaved changes' : 'No unsaved changes'}</span>}
-          <button className="button primary" disabled={!ready || saving} onClick={save}>
+          <button className="button primary" disabled={!ready || saving} onClick={() => save()}>
             <Check size={16} aria-hidden="true" />
             {saving ? 'Saving…' : 'Save artboard'}
           </button>
@@ -444,10 +450,56 @@ export default function VisualLayoutBuilder({
             <h2>Elements</h2>
             <p>Click to insert or drag onto the page.</p>
             <div className="builder-blocks">{blocks.map((block) => blockTile(...block))}</div>
+          </div>
+          <div className="builder-library-panel" hidden={library !== 'Layouts'}>
             <h2>Starter layouts</h2>
-            <div className="builder-blocks builder-starters">
-              {starterLayouts.map(([label, Icon, html]) => blockTile(label, label, Icon, html))}
+            <p>Add an editable layout to the current artboard.</p>
+            {usesPhoto && book.assets.length > 0 && (
+              <label className="field builder-layout-field">
+                <span>Photo for starter layout</span>
+                <select value={templateImage} onChange={(event) => setTemplateImage(event.target.value)}>
+                  <option value="">Use an image placeholder</option>
+                  {book.assets.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+                </select>
+              </label>
+            )}
+            <div className="builder-template-gallery">
+              {templates.map(({ id, label, html }) => (
+                <button key={id} type="button" disabled={!ready || saving}
+                  onClick={() => { setError(''); insert(html) }}>
+                  <span className={`builder-template-thumb thumb-${id}`} aria-hidden="true">
+                    <i /><i /><i /><i />
+                  </span>
+                  {label}
+                </button>
+              ))}
             </div>
+            <h2>Saved layouts</h2>
+            {reusableLayouts.length > 0 && (
+              <ul className="builder-saved-layouts">
+                {reusableLayouts.map(({ id, name, builder }) => (
+                  <li key={id}>
+                    <button className="button" type="button" disabled={!ready || saving}
+                      onClick={() => insertSaved(builder)}>{name}</button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {layoutLimitReached ? <p>This book has reached the 50-layout limit.</p> : (
+              <form className="builder-layout-field" onSubmit={(event) => {
+                event.preventDefault()
+                if (layoutName.trim()) save(layoutName.trim())
+              }}>
+                <label className="field">
+                  <span>Layout name</span>
+                  <input value={layoutName} maxLength={80}
+                    onChange={(event) => setLayoutName(event.target.value)} />
+                </label>
+                <button className="button" disabled={!ready || saving || !layoutName.trim()}>
+                  Save artboard as layout
+                </button>
+              </form>
+            )}
           </div>
           <div className="builder-library-panel" hidden={library !== 'Layers'}>
             <h2>Layer order</h2>
@@ -459,7 +511,7 @@ export default function VisualLayoutBuilder({
               <div className="builder-images">
                 {book.assets.map((image) => (
                   <button key={image.id} type="button" disabled={!ready || saving}
-                    onClick={() => insertImage(image)} title={image.name}>
+                    onClick={() => insert(imageMarkup(image))} title={image.name}>
                     <img src={assetPath + image.id} alt="" loading="lazy" />
                     <span>{image.name}</span>
                   </button>
