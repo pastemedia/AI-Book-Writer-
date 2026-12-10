@@ -2,21 +2,22 @@
 
 AI Book Writer is a private workspace for taking a book from outline to proof. Write and revise chapters, design covers and interiors, and export files for print or ebook submission. Import an editable Omega Book Studio project or start with a book template.
 
-[Public website](https://writer.omegaoffsetprinters.in/) · [Author sign-in](https://writer.omegaoffsetprinters.in/app) · [Companion release](https://github.com/pastemedia/AI-Book-Writer-/releases/tag/companion-skills-v1.0.0) · [Self-hosting guide](DEPLOYMENT.md)
+[Public website](https://writer.omegaoffsetprinters.in/) · [Author sign-in](https://writer.omegaoffsetprinters.in/app) · [App release v0.2.0](https://github.com/pastemedia/AI-Book-Writer-/releases/tag/v0.2.0) · [Companion release](https://github.com/pastemedia/AI-Book-Writer-/releases/tag/companion-skills-v1.0.0) · [Self-hosting guide](DEPLOYMENT.md)
 
 ## Book workflow
 
 | Step | What you can do |
 | --- | --- |
 | Plan | Start with a novel, nonfiction, textbook, cookbook, memoir, picture book, or poetry template. Set the book’s metadata, chapter order, and trim. |
-| Write | Draft and revise in the visual or semantic HTML editor. Use built-in Unicode keyboards for Meitei/Manipuri in Meitei Mayek and Bengali scripts. |
-| Design | Set typography and margins. Compose covers and interior pages with GrapesJS, and apply saved layouts and master pages throughout a book. |
-| Proof and export | Review layout and preflight, then export a PDF proof, reflowable EPUB, editable HTML, cover JPEG, or edition package. Submit production files through your chosen publisher. |
+| Write | Draft and revise in the visual or HTML editor. Apply reusable paragraph and character styles and recover offline chapter drafts. Use built-in Unicode keyboards for Meitei/Manipuri in Meitei Mayek and Bengali scripts. |
+| Design | Set typography and margins. Build cover and interior artboards with GrapesJS, apply master pages, and link text frames across facing pages. |
+| Proof and export | Review layout and preflight, then export a PDF proof, reflowable EPUB, Word document, editable HTML, cover JPEG, or edition package. Submit production files through your chosen publisher. |
 
 In the hosted workspace, your account gives you access to your own books, assets, and proofs. For a new title, choose **New book → Book template**. To apply a preset to an existing book, use **Design → Interior → Interior style**. This updates typography and styling while retaining the book’s sections, trim, and custom CSS.
 
 ## Import an existing book
 
+- **Word**. Choose **Import Word** to preview a `.docx` manuscript and split it into sections using heading levels. Export the manuscript again under **Publish → Microsoft Word**. WebP images are embedded as PNG and images retain their proportions.
 - **Omega Book Studio**. Choose **Import Omega project** and select a `.zip` or `.obstudio` file with a `project.json` manifest. Review the cover, reading order, and trim before creating the book. Under **Publish**, use **Omega project ZIP** to export supported edits or **Original Omega package** to download the original file. [Omega package guide](docs/OMEGA_PROJECTS.md)
 - **BookForge Studio**. Choose **Import BookForge** to create a new book from a `.ob` v0.1.0 export with metadata, ordered chapters, and print settings. Set the trim for your edition and recheck it if the source used bleed.
 
@@ -32,7 +33,7 @@ MCP clients receive workflow selection instructions at initialization. They can 
 
 ## Run locally
 
-Install Node.js 24 or newer. Install Chromium or a compatible browser to generate PDF proofs. Run these commands from the repository root.
+Install Node.js 24 or newer. Install Chromium or a compatible browser for print previews, PDF proofs, Word image export, and MCP style validation. Run these commands from the repository root.
 
 ```sh
 npm ci
@@ -63,7 +64,7 @@ Local development can open as the owner on loopback with no configured password.
 
 ## Design and publish
 
-Use **Design** to set trim and type, upload images with alternative text and credit, and place live text and images on the interior or cover. In **Page composition** or **Cover**, click or drag elements from the library onto the canvas. Use a layout preset to insert a group of editable elements on the current artboard. Place interior presets on pages with room for the new elements. In **Write**, use **Add block** for elements that should flow with the manuscript. Open **Write → Code (HTML)** to edit chapter source. **Design → Interior** contains the shared CSS editor, and **Page composition** contains the current page’s CSS editor. Use Ctrl/⌘+F to search and Ctrl/⌘+S to save. Page CSS is scoped to the artboard. Use `:scope` to target the page element itself. Use **Position figures and text** in the editor to reorder manuscript blocks. Chapter rows support drag and drop and Alt+Up/Down.
+Use **Design** to set trim and type, upload images with alternative text and credit, and place live text and images on the interior or cover. Save with **Save design**. Leaving with unsaved edits prompts before discarding them. If a newer design was saved elsewhere, the editor keeps your draft open and asks you to review the saved version. In **Page composition** or **Cover**, click or drag elements from the library onto the canvas. Use a layout preset to insert a group of editable elements on the current artboard. Place interior presets on pages with room for the new elements. In **Write**, use **Add block** for elements that should flow with the manuscript. Open **Write → Code (HTML)** to edit chapter source. **Design → Interior** contains the shared CSS editor, and **Page composition** contains the current page’s CSS editor. Use Ctrl/⌘+F to search and Ctrl/⌘+S to save. Page CSS is scoped to the artboard. Use `:scope` to target the page element itself. Use **Position figures and text** in the editor to reorder manuscript blocks. Chapter rows support drag and drop and Alt+Up/Down.
 
 Enter the printer’s spine and bleed in **Cover** after saving the final interior settings. A subsequent manuscript or layout change invalidates earlier wrap confirmation. The editor flags displaced page overrides for reassignment. Oversized blocks appear in preflight so you can resize or split them. Export editable HTML, a typeset PDF proof, reflowable EPUB, front-cover JPEG, and an edition package for manual upload. Print proofs require the current platform template checks, color and font review, and visual inspection at the chosen trim before submission.
 
@@ -81,9 +82,13 @@ In **Page composition** or **Cover**, name a composition and choose **Save as la
 
 In **Design → Master pages**, choose a scope and enable it. Chapter openers take priority over left or right pages, and the all-pages master fills in the rest. Add the running book title, section title, or page number as a movable element. Add master CSS for shared styling. **Save design** updates matching pages in the print preview, HTML, and PDF. Page-specific layers appear above their master layers. A custom page number replaces the default folio.
 
-### Text flow and proof requests
+### Manuscript styles, facing pages, and text flow
 
-Choose left or right image wrap in **Write** before inserting an image, or select an existing image and change its wrap. Set one or two columns and the gap under **Design → Interior**. In **Page composition**, select **Draw text frame** and drag its rectangle. Enter the frame text in the inspector. Overflow is outlined on the canvas and checked during interior preflight.
+Create named paragraph and character styles under **Design → Interior → Manuscript styles**. Save the design, then apply a style from the **Write** toolbar. Updating its definition changes every passage that uses it throughout the book. Named styles carry through to print, HTML, EPUB, and Word.
+
+Choose left or right image wrap in **Write** before inserting an image, or select an existing image and change its wrap. Set one or two columns and the gap under **Design → Interior**. In **Page composition**, choose **Edit facing pages** to work on both pages of a spread. Use **Draw text frame**, enter the story in the first frame, then select an empty frame under **Next text frame**. Linked frames carry plain text across pages. The canvas and print preflight flag text that exceeds the final frame.
+
+### Proof requests
 
 With MCP connected, ask ChatGPT to request a book proof and check its status. It can request a PDF for the latest saved revision and report preflight results. Get the result from the private link or **Publish → Proof requests**. Approve manuscript proposals before requesting the edition you intend to proof. Publisher uploads are manual.
 
@@ -105,7 +110,7 @@ The Pramukh SDK is distributed separately. Use a license that covers your deploy
 
 - Follow the [author workflow](docs/AUTHOR_WORKFLOW.md) from book brief to submission.
 - Review the [feature reference](docs/FEATURES.md) and [roadmap](docs/ROADMAP.md).
-- Run `npm test` and `npm run build` when changing the app. For an export check, create an example book, download an EPUB and PDF proof, and confirm the project survives an app restart. Open an exported HTML ZIP through `index.html` and validate production EPUBs with EPUBCheck.
+- Run `npm test` and `npm run build` when changing the app. With Chromium installed, set `BOOK_WRITER_TEST_RENDERER=1` to include renderer and export regression tests. For an export check, create an example book, download an EPUB and PDF proof, and confirm the project survives an app restart. Open an exported HTML ZIP through `index.html` and validate production EPUBs with EPUBCheck.
 
 ## License
 

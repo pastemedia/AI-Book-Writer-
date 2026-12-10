@@ -1,3 +1,4 @@
+import packageInfo from '../package.json' with { type: 'json' }
 import { artboardEdits, editArtboardSource, inspectArtboardElements } from './artboard-edit.js'
 import { prepareArtboardSource } from './artboard-source.js'
 import { designBrief } from '../shared/design-system.js'
@@ -233,7 +234,7 @@ async function getKeys() {
   return oauthKeys
 }
 function mcpServer() {
-  const server = new McpServer({ name: 'ai-book-writer', version: '0.1.0' }, {
+  const server = new McpServer({ name: 'ai-book-writer', version: packageInfo.version }, {
     instructions: skillInstructions,
   })
   const uuid = z.string().uuid()
