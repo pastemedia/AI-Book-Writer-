@@ -1,0 +1,9 @@
+interface:
+  display_name: Book Layout Designer
+  short_description: Typeset complete books and verify finished PDFs
+  default_prompt: Use $design-book-layouts to design my complete book and deliver
+    a verified PDF with editable source using HTML, CSS, and SVG source.
+  icon_small: assets/icon.svg
+  icon_large: assets/icon.svg
+policy:
+  allow_implicit_invocation: true

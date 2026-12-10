@@ -1,0 +1,4 @@
+interface:
+  display_name: "AI Book Writer Handoff"
+  short_description: "Package editable books for AI Book Writer"
+  default_prompt: "Use $ai-book-writer-handoff to package my chapters and local artwork as an editable Omega project ZIP."

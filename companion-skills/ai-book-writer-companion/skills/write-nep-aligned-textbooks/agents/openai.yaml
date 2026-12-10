@@ -1,0 +1,10 @@
+interface:
+  display_name: NEP-Aligned Textbook Writer
+  short_description: Write inclusive textbooks for Manipur, India
+  default_prompt: Use $write-nep-aligned-textbooks to plan and write a competency-based
+    textbook for a specified grade, subject, and learner group in Manipur using HTML,
+    CSS, and SVG source.
+  icon_small: assets/icon.svg
+  icon_large: assets/icon.svg
+policy:
+  allow_implicit_invocation: true

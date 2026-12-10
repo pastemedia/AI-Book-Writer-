@@ -1,0 +1,10 @@
+interface:
+  display_name: Chinese Web Novel Studio
+  short_description: Plan and write compelling Chinese-style web novels
+  default_prompt: Use $web-novel-skill to plan an original serialized web novel with
+    a strong premise, progression system, character arcs, and opening chapters using
+    HTML, CSS, and SVG source.
+  icon_small: assets/icon.svg
+  icon_large: assets/icon.svg
+policy:
+  allow_implicit_invocation: true

@@ -1,0 +1,9 @@
+interface:
+  display_name: Cookbook Studio
+  short_description: Write, illustrate, and design printable cookbooks
+  default_prompt: Use $cookbook-studio to create a step-by-step illustrated recipe
+    and a print-ready cookbook PDF using HTML, CSS, and SVG source.
+  icon_small: assets/icon.svg
+  icon_large: assets/icon.svg
+policy:
+  allow_implicit_invocation: true

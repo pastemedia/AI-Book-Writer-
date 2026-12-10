@@ -1,0 +1,9 @@
+interface:
+  display_name: Book Writer — KDP and Notion Press
+  short_description: Write and prepare books for KDP and Notion Press
+  default_prompt: Use $write-kdp-books to continue my manuscript, deeply edit it,
+    and prepare the requested publishing files using HTML, CSS, and SVG source.
+  icon_small: assets/icon.svg
+  icon_large: assets/icon.svg
+policy:
+  allow_implicit_invocation: true

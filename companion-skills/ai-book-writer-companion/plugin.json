@@ -1,0 +1,23 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "ai-book-writer-companion",
+  "version": "1.0.0",
+  "description": "Book writing, covers, layouts, and genre workflows with an AI Book Writer project handoff.",
+  "author": { "name": "Omega Offset Printers" },
+  "homepage": "https://writer.omegaoffsetprinters.in/",
+  "repository": "https://github.com/pastemedia/AI-Book-Writer-",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "AI Book Writer Companion",
+        "shortDescription": "Write and design books",
+        "longDescription": "Plan and write manuscripts, design covers and interiors, and prepare books for review. Includes workflows for picture books, comics, cookbooks, web novels, and textbooks, plus instructions for transferring a project to AI Book Writer.",
+        "developerName": "Omega Offset Printers",
+        "category": "Creativity",
+        "logo": "assets/book-cover.svg",
+        "composerIcon": "assets/book-cover.svg",
+        "defaultPrompt": "Help me plan a book and prepare its editable files for AI Book Writer."
+      }
+    }
+  }
+}

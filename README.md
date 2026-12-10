@@ -2,7 +2,7 @@
 
 AI Book Writer is an author workspace for planning, writing, designing, and preparing books for publication. Manuscript chapters use semantic HTML. Print layouts support editable pages, master pages, and linked assets.
 
-[Project site](https://writer.omegaoffsetprinters.in/) · [Open the hosted workspace](https://writer.omegaoffsetprinters.in/app) · [Deployment guide](DEPLOYMENT.md) · [Roadmap](docs/ROADMAP.md)
+[Project site](https://writer.omegaoffsetprinters.in/) · [Open the hosted workspace](https://writer.omegaoffsetprinters.in/app) · [Companion skills](companion-skills/README.md) · [Deployment guide](DEPLOYMENT.md) · [Roadmap](docs/ROADMAP.md)
 
 ## What you can do
 

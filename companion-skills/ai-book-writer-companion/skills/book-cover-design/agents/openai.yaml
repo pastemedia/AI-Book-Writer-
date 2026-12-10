@@ -1,0 +1,9 @@
+interface:
+  display_name: Book Cover Designer
+  short_description: Create book covers, print wraps, and book mockups
+  icon_small: assets/icon.svg
+  icon_large: assets/icon.svg
+  default_prompt: Use $book-cover-design to create a cover for my current book and
+    prepare the requested artwork or mockup using HTML, CSS, and SVG source.
+policy:
+  allow_implicit_invocation: true

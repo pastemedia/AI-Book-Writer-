@@ -1,0 +1,9 @@
+interface:
+  display_name: Kids Storybook Writer
+  short_description: Create engaging, age-appropriate storybooks
+  default_prompt: Use $write-kids-storybooks to create an illustrated children’s storybook
+    with a page-by-page manuscript using HTML, CSS, and SVG source.
+  icon_small: assets/icon.svg
+  icon_large: assets/icon.svg
+policy:
+  allow_implicit_invocation: true

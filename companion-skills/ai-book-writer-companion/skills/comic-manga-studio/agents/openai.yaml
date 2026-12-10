@@ -1,0 +1,9 @@
+interface:
+  display_name: Comic & Manga Studio
+  short_description: Write, storyboard, design, and preflight comics
+  default_prompt: Use $comic-manga-studio to develop and design a complete comic or
+    manga project using HTML, CSS, and SVG source.
+  icon_small: assets/icon.svg
+  icon_large: assets/icon.svg
+policy:
+  allow_implicit_invocation: true
