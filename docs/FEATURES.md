@@ -11,3 +11,5 @@
 | Publishing preparation | PDF proofs and preflight, EPUB and HTML exports, cover exports, and edition packages for manual submission. |
 
 A self-hosted instance starts with its own private library. MCP requires an OAuth provider. Pramukh IME requires a separate SDK license and installation. See the [deployment guide](../DEPLOYMENT.md) for requirements and the [roadmap](ROADMAP.md) for proposals.
+
+The hosted workspace also supports the [Omega project package workflow](OMEGA_PROJECTS.md).

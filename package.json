@@ -20,6 +20,7 @@
     "@fontsource/noto-sans-bengali": "^5.3.1",
     "@fontsource/noto-sans-meetei-mayek": "^5.3.1",
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "@resvg/resvg-js": "2.6.2",
     "@sparticuz/chromium": "158.0.1",
     "@tiptap/extension-image": "^3.35.2",
     "@tiptap/extension-table": "^3.35.2",
@@ -40,6 +41,7 @@
     "react-dom": "^19.3.1",
     "sanitize-html": "^2.18.2",
     "vite": "^8.4.2",
+    "yauzl": "3.4.0",
     "zod": "^4.6.7"
   }
 }

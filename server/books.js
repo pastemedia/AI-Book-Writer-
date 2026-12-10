@@ -17,6 +17,7 @@ export const db = new DatabaseSync(join(folder, 'books.sqlite'))
 db.exec(`PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS books (id TEXT PRIMARY KEY, body TEXT NOT NULL, owner TEXT NOT NULL DEFAULT 'owner');
 CREATE TABLE IF NOT EXISTS assets (book TEXT NOT NULL, id TEXT NOT NULL, mime TEXT NOT NULL, bytes BLOB NOT NULL, PRIMARY KEY(book,id));`)
+db.exec('CREATE TABLE IF NOT EXISTS omega_archives (book TEXT PRIMARY KEY, bytes BLOB NOT NULL)')
 // Existing single-author projects belong to the bootstrap owner.
 if (
   !db
@@ -40,7 +41,7 @@ export const escape = (value) =>
         char
       ],
   )
-export function cleanHtml(html, layout = false) {
+export function cleanHtml(html, layout = false, preserveClasses = layout) {
   need(
     typeof html === 'string' && html.length <= 600000,
     'HTML must be under 600,000 characters.',
@@ -60,7 +61,7 @@ export function cleanHtml(html, layout = false) {
       'col',
     ],
     allowedAttributes: {
-      '*': ['id', 'lang', 'dir', ...(layout ? ['class'] : [])],
+      '*': ['id', 'lang', 'dir', ...(preserveClasses ? ['class'] : [])],
       a: layout ? ['title'] : ['href', 'title'],
       img: ['src', 'alt', 'title', 'width', 'height', 'data-wrap'],
       td: ['colspan', 'rowspan'],
@@ -271,10 +272,10 @@ export function layers(values) {
     color: /^#[a-f0-9]{6}$/i.test(layer.color) ? layer.color : '#22231b',
   }))
 }
-export const chapter = (title, role = 'chapter', html = '') => {
+export const chapter = (title, role = 'chapter', html = '', omega) => {
   const first = {
     id: id(),
-    html: cleanHtml(html),
+    html: cleanHtml(html, false, Boolean(omega)),
     at: new Date().toISOString(),
   }
   return {
@@ -282,6 +283,7 @@ export const chapter = (title, role = 'chapter', html = '') => {
     title: string(title) || 'Untitled section',
     role,
     revisions: [first],
+    ...(omega ? { omega: { ...omega, initialRevision: first.id } } : {}),
   }
 }
 export const latest = (ch) => ch.revisions.at(-1)
@@ -450,7 +452,7 @@ export function revise(ch, html, base) {
     'This chapter changed. Review the latest revision before saving.',
     409,
   )
-  const cleaned = cleanHtml(html)
+  const cleaned = cleanHtml(html, false, Boolean(ch.omega))
   if (cleaned === latest(ch).html) return latest(ch)
   const revision = { id: id(), html: cleaned, at: new Date().toISOString() }
   ch.revisions.push(revision)
@@ -485,11 +487,40 @@ export function propose(book, input) {
   return proposal
 }
 export function safeBook(book) {
+  const { omega, ...view } = book
   return {
-    ...book,
+    ...view,
+    ...(omega ? { omega: { layoutMode: omega.layoutMode, warnings: omega.warnings } } : {}),
     chapters: chapters(book),
     proposals: book.proposals.map(({ html, ...proposal }) => proposal),
   }
+}
+export function saveOmegaBook({ metadata, dimensions, chapters: entries, assets, omega, archive }) {
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    const book = create({ ...metadata, design: dimensions }, false)
+    book.chapters = entries.map(entry => chapter(entry.title, entry.role, entry.html, entry.omega))
+    book.omega = omega
+    const add = db.prepare('INSERT INTO assets VALUES(?,?,?,?)')
+    for (const { bytes, ...info } of assets) {
+      add.run(book.id, info.id, info.mime, bytes)
+      book.assets.push(info)
+    }
+    db.prepare('INSERT INTO omega_archives VALUES(?,?)').run(book.id, archive)
+    save(book)
+    db.exec('COMMIT')
+    return book
+  } catch (error) {
+    db.exec('ROLLBACK')
+    throw error
+  }
+}
+
+export function omegaArchive(bookId) {
+  get(bookId)
+  const row = db.prepare('SELECT bytes FROM omega_archives WHERE book=?').get(bookId)
+  need(row, 'This book has no original Omega package.', 404)
+  return Buffer.from(row.bytes)
 }
 export function asset(bookId, assetId) {
   const row = db

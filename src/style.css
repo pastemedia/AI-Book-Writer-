@@ -750,6 +750,13 @@ input.chapter-title {
 .modal h4 {
   margin: 10px 0;
 }
+.omega-summary { margin-top: 1rem; }
+.omega-order { max-height: 210px; overflow: auto; padding-inline-start: 1.5rem; }
+.omega-order li { padding: .35rem .2rem; }
+.omega-order small { display: block; overflow-wrap: anywhere; }
+.omega-cover-choice { display: flex; align-items: flex-start; gap: .55rem; }
+.omega-cover-choice input { width: auto; margin-top: .25rem; }
+.omega-warnings { padding-inline-start: 1.5rem; }
 .modal iframe {
   width: 100%;
   height: 125px;

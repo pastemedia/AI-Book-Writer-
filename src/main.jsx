@@ -176,12 +176,12 @@ function Button({ icon: Icon, children, kind = '', ...props }) {
     </button>
   )
 }
-function Modal({ title, close, children }) {
+function Modal({ title, close, children, locked = false }) {
   return (
     <div
       className="overlay"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) close()
+        if (!locked && e.target === e.currentTarget) close()
       }}
     >
       <section
@@ -192,7 +192,7 @@ function Modal({ title, close, children }) {
       >
         <header>
           <h2>{title}</h2>
-          <button className="icon" aria-label="Close" onClick={close}>
+          <button className="icon" aria-label="Close" onClick={close} disabled={locked}>
             <X size={19} />
           </button>
         </header>
@@ -201,6 +201,108 @@ function Modal({ title, close, children }) {
     </div>
   )
 }
+
+async function sendOmegaFile(path, file, signal) {
+  const response = await fetch('/api/omega/' + path, {
+    method: 'POST', headers: { 'content-type': 'application/zip' }, body: file, signal,
+  })
+  const value = await response.json().catch(() => ({}))
+  if (!response.ok) throw new Error(value.error || 'The Omega package could not be read.')
+  return value
+}
+
+function OmegaImport({ close, onImported }) {
+  const [file, setFile] = useState(null)
+  const [summary, setSummary] = useState(null)
+  const [includeCover, setIncludeCover] = useState(true)
+  const [busy, setBusy] = useState('')
+  const [error, setError] = useState('')
+  const inspection = useRef(null)
+  useEffect(() => () => inspection.current?.abort(), [])
+
+  async function inspect(event) {
+    const selected = event.target.files[0]
+    setFile(selected || null)
+    setError('')
+    setSummary(null)
+    setIncludeCover(true)
+    if (!selected) return
+    if (selected.size > 8 * 1024 * 1024) {
+      setError('Choose a ZIP or OBSTUDIO file under 8 MB.')
+      return
+    }
+    const controller = new AbortController()
+    inspection.current = controller
+    setBusy('inspection')
+    try {
+      setSummary(await sendOmegaFile('inspect', selected, controller.signal))
+    } catch (error) {
+      if (error.name !== 'AbortError') setError(error.message)
+    } finally {
+      if (!controller.signal.aborted) setBusy('')
+    }
+  }
+
+  async function importBook(event) {
+    event.preventDefault()
+    if (!file || !summary || busy) return
+    setBusy('import')
+    setError('')
+    try {
+      onImported(await sendOmegaFile('import?cover=' + (includeCover ? 'include' : 'omit'), file))
+    } catch (error) {
+      setError(error.message)
+      setBusy('')
+    }
+  }
+
+  const canImport = summary && summary.readingOrder.some(entry => includeCover || entry.role !== 'cover')
+  return (
+    <Modal title="Import Omega project" close={close} locked={busy === 'import'}>
+      <form onSubmit={importBook}>
+        <p>Choose an Omega Book Studio ZIP or OBSTUDIO file with a project.json manifest. The original package stays intact.</p>
+        <label className="field">
+          <span>Project package</span>
+          <input type="file" accept=".zip,.obstudio,application/zip" onChange={inspect} disabled={Boolean(busy)} />
+        </label>
+        {busy === 'inspection' && <p role="status">Checking files and reading order…</p>}
+        {error && <p className="notice" role="alert">{error}</p>}
+        {summary && (
+          <div className="omega-summary">
+            <h3>{summary.title}</h3>
+            <p>{summary.author} · {summary.publisher}</p>
+            <p>{summary.layoutMode} layout · {summary.pageSize.width} × {summary.pageSize.height} mm</p>
+            <h3>Reading order</h3>
+            <ol className="omega-order">
+              {summary.readingOrder.map(entry => (
+                <li key={entry.id}>
+                  <strong>{entry.label}</strong>
+                  <small>{entry.kind} · {entry.role} · {entry.path}</small>
+                </li>
+              ))}
+            </ol>
+            {summary.readingOrder.some(entry => entry.role === 'cover') && (
+              <label className="omega-cover-choice">
+                <input type="checkbox" checked={includeCover} onChange={e => setIncludeCover(e.target.checked)} disabled={Boolean(busy)} />
+                Include the cover in the editable book and interior PDF
+              </label>
+            )}
+            {summary.warnings.length > 0 && (
+              <ul className="omega-warnings">{summary.warnings.map(item => <li key={item}>{item}</li>)}</ul>
+            )}
+          </div>
+        )}
+        <footer>
+          <Button type="button" onClick={close} disabled={busy === 'import'}>Cancel</Button>
+          <Button kind="primary" disabled={!canImport || Boolean(busy)}>
+            {busy === 'import' ? 'Importing…' : 'Import as a new book'}
+          </Button>
+        </footer>
+      </form>
+    </Modal>
+  )
+}
+
 function App() {
   const [session, setSession] = useState(undefined)
   const [query, setQuery] = useState('')
@@ -379,6 +481,9 @@ function App() {
               </p>
             </div>
             <div className="actions">
+              <Button icon={Upload} onClick={() => setModal('omega')}>
+                Import Omega project
+              </Button>
               <Button icon={Upload} onClick={() => file.current.click()}>
                 Import BookForge
               </Button>
@@ -431,8 +536,8 @@ function App() {
                 </div>
                 <h2>Start your first book</h2>
                 <p>
-                  Create a blank project or bring over a BookForge Studio
-                  project to keep writing and designing it here.
+                  Create a new book or import an Omega or BookForge project
+                  to keep writing and designing it here.
                 </p>
                 <Button
                   kind="primary"
@@ -581,6 +686,18 @@ function App() {
         hidden
         onChange={importBook}
       />
+      {modal === 'omega' && (
+        <OmegaImport
+          close={() => setModal('')}
+          onImported={(result) => {
+            update(result)
+            setChapter(result.chapters[0]?.id || '')
+            setTab('Plan')
+            setModal('')
+            notify('Omega project imported')
+          }}
+        />
+      )}
       {modal === 'account' && (
         <Account
           user={user}
@@ -3151,6 +3268,7 @@ function Layer({ item, active, book, begin, move, stop, select, inherited }) {
   )
 }
 const exportsInfo = [
+  ['omega', 'Omega project ZIP', 'A portable source package with the current reading order and saved manuscript edits.'],
   [
     'html',
     'Editable HTML',
@@ -3328,7 +3446,9 @@ function Publish({ book, report }) {
         )}
       </section>
       <div className="export-grid">
-        {exportsInfo.map(([key, title, desc]) => (
+        {(book.omega
+          ? [['omega-original', 'Original Omega package', 'Download the source ZIP exactly as it was uploaded.'], ...exportsInfo]
+          : exportsInfo).map(([key, title, desc]) => (
           <section className="card export-card" key={key}>
             <FileText size={20} />
             <h2>{title}</h2>

@@ -39,6 +39,7 @@ export const fingerprint = (book) => {
         book.meta.language,
         book.chapters.map((ch) => [ch.id, ch.title, ch.role, latest(ch).id]),
         { ...design, cover: [], wrap: null },
+        ...(book.omega ? [book.omega.styles, book.chapters.map(ch => ch.omega || null)] : []),
       ]),
     )
     .digest('hex')
@@ -68,6 +69,7 @@ export function bookCss(d, fontPrefix = null) {
   return `${indicFontCss(fontPrefix)}@page{size:${d.width}mm ${d.height}mm;margin:0}*{box-sizing:border-box}body{margin:0;background:#fff;color:#28271f}
 .page{position:relative;width:${d.width}mm;height:${d.height}mm;padding:${d.top}mm ${d.outside}mm ${d.bottom}mm ${d.inside}mm;break-after:page;background:white}
 .page:last-child{break-after:auto}.page.verso{padding-right:${d.inside}mm;padding-left:${d.outside}mm}
+.page.fixed-page{padding:0;overflow:hidden}.fixed-page>.flow{column-count:1}
 .flow{display:flow-root;height:100%;font:${d.size}pt/${d.leading} ${d.font},${indicFamilies},serif;overflow-wrap:anywhere;column-count:${d.columns || 1};column-gap:${d.columnGap || 6}mm;column-fill:auto}
 .flow p{text-align:justify;text-align-last:left;hyphens:auto}.flow :is(h1,h2,h3,h4,figcaption){text-align:left;line-height:1.23}
 .flow img[data-wrap="left"]{float:left;width:45%;margin:0 .8em .5em 0}.flow img[data-wrap="right"]{float:right;width:45%;margin:0 0 .5em .8em}.flow :is(figure,table,img){break-inside:avoid}
@@ -78,6 +80,11 @@ ${d.css}
 ${visualLayoutStyle(d.font, d.size, d.leading)}
 .page>.visual-layout{position:absolute;top:${d.top}mm;right:${d.outside}mm;bottom:${d.bottom}mm;left:${d.inside}mm;overflow:hidden}
 .page.verso>.visual-layout{right:${d.inside}mm;left:${d.outside}mm}`
+}
+function bookRenderCss(book, fontPrefix) {
+  const styles = Object.entries(book.omega?.styles || {}).map(([key, css]) =>
+    `@scope (.flow[data-omega-styles~="${key}"]) {${css}}`)
+  return bookCss(book.design, fontPrefix) + styles.join('\n')
 }
 function layerHtml(layer, urls) {
   const style = Object.entries(blockStyle(layer))
@@ -135,12 +142,14 @@ function pageBody(page, index, book, urls, showLayers = true) {
       )
     : ''
   const folio =
-    !showLayers ||
+    !showLayers || page.kind === 'fixed' ||
     master?.hideFolio ||
     pageLayers.some((layer) => layer.kind === 'pageNumber')
       ? ''
       : `<span class="folio">${index + 1}</span>`
-  return `<main class="page ${index % 2 ? 'verso' : 'recto'}" id="page-${page.key}" data-role="${page.role}" data-master="${page.master}"><div class="flow">${resolveAssets(page.html, urls)}</div>${visualMarkup(override?.builder, page.key, urls)}${rendered}${folio}</main>`
+  const styleKeys = page.styleKeys?.length ? ` data-omega-styles="${page.styleKeys.join(' ')}"` : ''
+  const fixed = page.kind === 'fixed' ? ' fixed-page' : ''
+  return `<main class="page ${index % 2 ? 'verso' : 'recto'}${fixed}" id="page-${page.key}" data-role="${page.role}" data-master="${page.master}"><div class="flow"${styleKeys}>${resolveAssets(page.html, urls)}</div>${visualMarkup(override?.builder, page.key, urls)}${rendered}${folio}</main>`
 }
 function scopeCss(src, key) {
   // The scope keeps page rules confined to their matching artboard.
@@ -277,7 +286,9 @@ export async function paginate(book) {
       id: ch.id,
       role: ch.role,
       title: ch.title,
-      html: `<h1>${escape(ch.title)}</h1>` + latest(ch).html,
+      kind: ch.omega?.kind || 'flow',
+      styleKeys: ch.omega?.styleKeys || [],
+      html: (ch.omega?.hasHeading ? '' : `<h1>${escape(ch.title)}</h1>`) + latest(ch).html,
     }))
     const masters = book.design.masters || {}
     const source = sections
@@ -294,7 +305,7 @@ export async function paginate(book) {
         book,
         'Pagination',
         source + '<main class="page"><div class="flow"></div></main>',
-        bookCss(book.design) + masterCss(book.design) + overrideCss,
+        bookRenderCss(book) + masterCss(book.design) + overrideCss,
       ),
     )
     await loadPrintFonts(page)
@@ -387,6 +398,8 @@ export async function paginate(book) {
           const start = (anchor, offset) => {
             surface.id = 'page-' + section.id + ':' + anchor + ':' + offset
             surface.className = 'page ' + (pages.length % 2 ? 'verso' : 'recto')
+            surface.classList.toggle('fixed-page', section.kind === 'fixed')
+            flow.dataset.omegaStyles = section.styleKeys.join(' ')
             surface.dataset.role = section.role
             surface.dataset.master = byRole.get(section.role)[pages.length % 2][
               anchor === 'opener' ? 1 : 0
@@ -403,9 +416,18 @@ export async function paginate(book) {
               role: section.role,
               title: section.title,
               master: surface.dataset.master,
+              kind: section.kind,
+              styleKeys: section.styleKeys,
               html: flow.innerHTML,
             })
             flow.replaceChildren()
+          }
+          if (section.kind === 'fixed') {
+            start('opener', 0)
+            flow.append(template.content.cloneNode(true))
+            if (!fits()) problems.push('Fixed page “' + section.title + '” exceeds the trim. Review its proof before exporting.')
+            emit()
+            continue
           }
           for (let node of [...template.content.childNodes]) {
             if (node.nodeType === Node.TEXT_NODE && !node.textContent.trim())
@@ -498,7 +520,7 @@ export async function paginate(book) {
           book,
           'Frame preflight',
           markup,
-          bookCss(book.design) + masterCss(book.design) + overrideCss,
+          bookRenderCss(book) + masterCss(book.design) + overrideCss,
         ),
       )
       const clipped = await page.evaluate(async () => {
@@ -559,7 +581,7 @@ export async function preview(book, index, showLayers = true) {
     book,
     book.meta.title,
     pageBody(page, index, book, getUrls(book, 'data'), showLayers),
-    bookCss(book.design) +
+    bookRenderCss(book) +
       masterCss(book.design) +
       pageStyle(book.design, page.key),
   )
@@ -807,7 +829,7 @@ export async function exportBook(book, type) {
     404,
   )
   const layout = await paginate(book)
-  const css = bookCss(book.design) + masterCss(book.design)
+  const css = bookRenderCss(book) + masterCss(book.design)
   const pdf = () => {
     const images = getUrls(book, 'data')
     return renderPdf(
@@ -829,7 +851,7 @@ export async function exportBook(book, type) {
       bytes: await pdf(),
     }
   const zip = new JSZip()
-  zip.file('book.css', bookCss(book.design, 'fonts/') + masterCss(book.design))
+  zip.file('book.css', bookRenderCss(book, 'fonts/') + masterCss(book.design))
   addIndicFonts(zip, 'fonts/')
   const manifest = []
   zip.file(
@@ -925,6 +947,7 @@ export function proofReport(book, layout, type) {
     layout.count + ' pages',
     book.design.width + ' × ' + book.design.height + ' mm',
     ...layout.problems,
+    ...(book.omega?.warnings || []),
     ...book.assets
       .filter((info) => !info.alt || !info.credit)
       .map((info) => 'Review image description and rights: ' + info.name),

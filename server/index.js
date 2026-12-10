@@ -14,6 +14,8 @@ import {
   updateProfile,
 } from './accounts.js'
 import { pramukhPad, pramukhStatus } from './pramukh.js'
+import { maxPackageBytes } from './omega-archive.js'
+import { exportOmegaPackage, importOmegaPackage, inspectOmegaPackage, originalOmegaDownload } from './omega-project.js'
 import {
   proof,
   proofDownload,
@@ -434,6 +436,14 @@ app.post('/api/books', (req, res) =>
 app.post('/api/import', (req, res) =>
   res.status(201).json(safeBook(create(req.body, true))),
 )
+const readZipBody = express.raw({ type: 'application/zip', limit: maxPackageBytes, inflate: false })
+app.post('/api/omega/inspect', readZipBody, async (req, res) => {
+  res.json(await inspectOmegaPackage(req.body))
+})
+app.post('/api/omega/import', readZipBody, async (req, res) => {
+  const book = await importOmegaPackage(req.body, req.query.cover !== 'omit')
+  res.status(201).json(safeBook(book))
+})
 app.get('/api/books/:book', (req, res) =>
   res.json(safeBook(get(req.params.book))),
 )
@@ -636,7 +646,13 @@ app.get('/api/books/:book/proofs/:proof/download', (req, res) => {
   res.attachment(item.name).type('application/pdf').send(item.bytes)
 })
 app.get('/api/books/:book/export/:format', async (req, res) => {
-  const item = await exportBook(get(req.params.book), req.params.format)
+  const book = get(req.params.book)
+  const format = req.params.format
+  const item = format === 'omega'
+    ? await exportOmegaPackage(book)
+    : format === 'omega-original'
+      ? originalOmegaDownload(book)
+      : await exportBook(book, format)
   res.attachment(item.name).type(item.mime).send(item.bytes)
 })
 app.use('/api', (_req, res) =>

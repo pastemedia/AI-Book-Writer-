@@ -8,6 +8,7 @@ AI Book Writer is an author workspace for planning, writing, designing, and prep
 
 - Start with a novel, nonfiction, textbook, cookbook, memoir, children’s picture book, or poetry template.
 - Plan a book, import BookForge Studio `.ob` v0.1.0 projects, and revise chapters in visual and HTML editors.
+- Review and import Omega Book Studio packages, then download an editable project ZIP or the original source.
 - Set trim, margins, and typography. Use GrapesJS to compose pages and covers, and reuse designs with saved layouts and master pages.
 - Type Meitei/Manipuri in Meitei Mayek or Bengali script with built-in Unicode keyboards.
 - Generate PDF proofs, export EPUB and HTML, and package cover art and edition files for manual submission.
@@ -29,6 +30,8 @@ On PowerShell, use `Copy-Item .env.example .env` in place of `cp .env.example .e
 Choose a **Book template** in **New book** to start with a suggested trim, typography, and editable sections. For an existing book, choose **Design → Interior → Interior style** and save to apply the template’s typography and styling while keeping the book’s sections, trim, and custom CSS.
 
 Use **Import BookForge** for `.ob` v0.1.0 exports. That format carries metadata, ordered chapters, and print settings. Import creates a new project. Set trim explicitly for a new edition and recheck the original template if an imported book used bleed.
+
+Use **Import Omega project** for manifest-based `.zip` and `.obstudio` packages. Review the cover, chapter order, and trim before importing. See the [Omega project workflow](docs/OMEGA_PROJECTS.md) for supported content and export behavior.
 
 ## Host privately and connect ChatGPT
 
