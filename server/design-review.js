@@ -14,7 +14,7 @@ export const proposalTarget = z.discriminatedUnion('kind', [
 ])
 export const artboardSource = z.object({ html: z.string().max(600000), css: z.string().max(30000) })
 
-export function artboardSnapshot(book, target) {
+export function artboardSnapshot(book, target, pageContext) {
   const { design } = book
   const isCover = target.kind === 'cover'
   const slot = isCover ? undefined
@@ -29,12 +29,13 @@ export function artboardSnapshot(book, target) {
   const revision = createHash('sha256').update(JSON.stringify([
     target, widthMm, heightMm, artboard, layers, slot?.css, slot?.enabled,
     design.font, design.size, design.leading, design.designSystem, isCover ? design.wrap : null,
+    ...(pageContext ? [pageContext] : []),
   ])).digest('hex')
   return { widthMm, heightMm, artboard, layers, revision }
 }
 
-export function proposeArtboard(book, { target, baseRevision, source, note }) {
-  need(artboardSnapshot(book, target).revision === baseRevision, 'The artboard changed. Reload it before proposing a design.', 409)
+export function proposeArtboard(book, { target, baseRevision, source, note }, pageContext) {
+  need(artboardSnapshot(book, target, pageContext).revision === baseRevision, 'The artboard changed. Reload it before proposing a design.', 409)
   need((book.designProposals || []).filter(({ status }) => status === 'pending').length < 50,
     'Review pending designs before submitting another proposal.')
   const builder = cleanBuilder(source)
@@ -55,11 +56,11 @@ export function findDesignProposal(book, id) {
   return proposal
 }
 
-export function reviewArtboard(book, proposal, { action, source }) {
+export function reviewArtboard(book, proposal, { action, source }, pageContext) {
   need(proposal.status === 'pending', 'This design has already been reviewed.', 409)
   if (action === 'accept') {
     const { target } = proposal
-    need(artboardSnapshot(book, target).revision === proposal.baseRevision,
+    need(artboardSnapshot(book, target, pageContext).revision === proposal.baseRevision,
       'The saved artboard changed after this proposal. Request a new proposal against the current design.', 409)
     const builder = cleanBuilder(source || proposal.source)
     need(builder, 'Add editable content before applying this design.')

@@ -19,7 +19,7 @@ import { chromium } from 'playwright-core'
 import JSZip from 'jszip'
 import postcss from 'postcss'
 import { load } from 'cheerio'
-import { asset, escape, folder, latest, need } from './books.js'
+import { asset, cleanBuilder, escape, folder, latest, need } from './books.js'
 
 const typeExt = {
   'image/png': 'png',
@@ -907,6 +907,41 @@ export function designArtboardPreview(book, size, artboard, cover = false) {
     + visualCss(artboard, 'review')
   const content = artboard || { html: '<p>This artboard is empty.</p>' }
   return document(book, 'Visual artboard', visualMarkup(content, 'review', getUrls(book, 'data')), css)
+}
+export async function checkArtboardStyles(book, size, source, checks, cover) {
+  const artboard = cleanBuilder(source)
+  need(artboard, 'Add editable content before submitting the design.')
+  const failure = await tab(async (page) => {
+    await page.setViewportSize({
+      width: Math.max(1, Math.round(size.widthMm * 96 / 25.4)),
+      height: Math.max(1, Math.round(size.heightMm * 96 / 25.4)),
+    })
+    await page.setContent(designArtboardPreview(book, size, artboard, cover))
+    await loadPrintFonts(page)
+    return page.evaluate((checks) => {
+      const canvas = document.querySelector('[data-visual-layout="review"]')
+      for (const { element, selector, styles } of checks) {
+        const matches = canvas.querySelectorAll(selector)
+        if (matches.length !== 1) return 'Could not locate styled element ' + element + ' in the preview.'
+        const node = matches[0]
+        for (const [property, value] of Object.entries(styles)) {
+          if (!CSS.supports(property, value)) return 'Invalid value for ' + property + ' on element ' + element + '.'
+          const actual = getComputedStyle(node).getPropertyValue(property)
+          const inline = node.getAttribute('style')
+          // Ask the browser to resolve relative units, shorthands, and CSS variables
+          // on this same element with only the requested property forced to win.
+          node.style.setProperty(property, value, 'important')
+          const expected = getComputedStyle(node).getPropertyValue(property)
+          if (inline === null) node.removeAttribute('style')
+          else node.setAttribute('style', inline)
+          if (actual !== expected)
+            return 'Existing CSS overrides ' + property + ' on element ' + element + ' in the preview.'
+        }
+      }
+      return null
+    }, checks)
+  })
+  need(!failure, failure)
 }
 export function coverPanelPreview(book, panel, width) {
   need(coverPanels.includes(panel), 'Unknown cover panel.', 404)

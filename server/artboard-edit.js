@@ -24,6 +24,15 @@ export const artboardEdits = z.array(z.discriminatedUnion('op', [
   z.object({ op: z.literal('remove'), element: handle }),
 ])).min(1).max(30)
 
+// Structural containers such as tables and lists need text in their child blocks.
+const textElements = new Set([
+  'a', 'abbr', 'address', 'article', 'aside', 'b', 'bdi', 'bdo', 'blockquote', 'caption',
+  'cite', 'code', 'dd', 'del', 'dfn', 'div', 'dt', 'em', 'figcaption', 'footer',
+  'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'i', 'ins', 'kbd', 'li', 'main',
+  'mark', 'nav', 'p', 'pre', 'q', 's', 'samp', 'section', 'small', 'span', 'strong',
+  'sub', 'summary', 'sup', 'td', 'th', 'time', 'u', 'var',
+])
+
 const locked = (element) => element.closest('[data-layer-locked="true"]').length > 0
 
 export function inspectArtboardElements(artboard, offset = 0) {
@@ -47,6 +56,7 @@ export function inspectArtboardElements(artboard, offset = 0) {
         containsLocked: element.find('[data-layer-locked="true"]').length > 0,
         running: attributes['data-running'],
         childElements: element.children().length,
+        acceptsText: textElements.has(node.name) && !element.closest('[data-running]').length,
         textNodes: textNodes.slice(0, 12).map(({ data }, index) => ({ index, text: data.slice(0, 160) })),
         ...(node.name === 'img' && { assetId: attributes.src?.slice('/asset/'.length), alt: attributes.alt }),
       }
@@ -90,6 +100,7 @@ function editStyle($, css, element, styles) {
     rule.append(parsed.first.first)
   }
   if (!rule.parent) css.append(rule)
+  return selector
 }
 
 export function editArtboardSource(artboard, operations, assets) {
@@ -100,6 +111,7 @@ export function editArtboardSource(artboard, operations, assets) {
   // Handles always refer to the original source order, even after a move.
   const nodes = $('*').toArray()
   const removed = new Set()
+  const styleChanges = new Map()
   function resolve(id) {
     const node = nodes[id - 1]
     need(node && !removed.has(node), 'Element ' + id + ' is unavailable.')
@@ -114,8 +126,7 @@ export function editArtboardSource(artboard, operations, assets) {
       case 'set_text': {
         need(!element.attr('data-running') && !element.parents('[data-running]').length,
           'Edit running content through its book or section settings.')
-        need(!['area', 'br', 'col', 'hr', 'img', 'input', 'wbr'].includes(element[0].name),
-          'Select an element that can contain text.')
+        need(textElements.has(element[0].name), 'Select an element that can contain text directly.')
         if (operation.textNode === undefined) {
           need(!element.children().length, 'Select a text-only element or specify a direct text node index.')
           element.text(operation.text)
@@ -126,9 +137,13 @@ export function editArtboardSource(artboard, operations, assets) {
         }
         break
       }
-      case 'set_style':
-        editStyle($, css, element, operation.styles)
+      case 'set_style': {
+        const selector = editStyle($, css, element, operation.styles)
+        const previous = styleChanges.get(element[0])
+        styleChanges.set(element[0], { element: operation.element, selector,
+          styles: { ...previous?.styles, ...operation.styles } })
         break
+      }
       case 'set_image': {
         need(element.is('img'), 'Select an image element.')
         const asset = assets.find(({ id }) => id === operation.assetId)
@@ -154,5 +169,8 @@ export function editArtboardSource(artboard, operations, assets) {
   const source = { html: $.html(), css: css.toString() }
   need(source.css.length <= 30000, 'Artboard CSS must be under 30,000 characters.')
   need(source.html !== originalHtml || source.css !== artboard.css, 'These edits do not change the artboard.')
-  return source
+  return {
+    ...source,
+    styleChecks: [...styleChanges].filter(([node]) => !removed.has(node)).map(([, value]) => value),
+  }
 }

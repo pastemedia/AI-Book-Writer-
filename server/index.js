@@ -62,6 +62,7 @@ import {
   summary,
 } from './books.js'
 import {
+  checkArtboardStyles,
   coverPanelPreview,
   designArtboardPreview,
   exportBook,
@@ -308,7 +309,7 @@ function mcpServer() {
         ? (await paginate(book)).pages[target.number - 1] : null
       if (target.kind === 'page') need(page, 'Page unavailable.', 404)
       const resolved = page ? { kind: 'page', pageKey: page.key } : target
-      const snapshot = artboardSnapshot(book, resolved)
+      const snapshot = artboardSnapshot(book, resolved, artboardPageContext(page, target.number))
       return {
         target,
         proposalTarget: resolved,
@@ -334,10 +335,10 @@ function mcpServer() {
       note: z.string().max(2000).optional(),
     },
     async ({ bookId, ...input }) => {
-      const baseline = await artboardPageBaseline(bookId, input.target)
+      const baseline = await artboardPageBaseline(get(bookId), input.target)
       return change(bookId, (book) => {
         checkPageBaseline(book, baseline)
-        return designProposalSummary(proposeArtboard(book, input))
+        return designProposalSummary(proposeArtboard(book, input, baseline?.context))
       }).out
     },
     false,
@@ -353,13 +354,18 @@ function mcpServer() {
       note: z.string().max(2000).optional(),
     },
     async ({ bookId, operations, ...input }) => {
-      const baseline = await artboardPageBaseline(bookId, input.target)
-      return change(bookId, (book) => {
-        checkPageBaseline(book, baseline)
-        const snapshot = artboardSnapshot(book, input.target)
-        need(snapshot.revision === input.baseRevision, 'The artboard changed. Reload it before proposing edits.', 409)
-        const source = editArtboardSource(snapshot.artboard, operations, book.assets)
-        return designProposalSummary(proposeArtboard(book, { ...input, source }))
+      const book = get(bookId)
+      const baseline = await artboardPageBaseline(book, input.target)
+      checkPageBaseline(book, baseline)
+      const snapshot = artboardSnapshot(book, input.target, baseline?.context)
+      need(snapshot.revision === input.baseRevision, 'The artboard changed. Reload it before proposing edits.', 409)
+      const { html, css, styleChecks } = editArtboardSource(snapshot.artboard, operations, book.assets)
+      const source = { html, css }
+      if (styleChecks.length)
+        await checkArtboardStyles(book, snapshot, source, styleChecks, input.target.kind === 'cover')
+      return change(bookId, (currentBook) => {
+        checkPageBaseline(currentBook, baseline)
+        return designProposalSummary(proposeArtboard(currentBook, { ...input, source }, baseline?.context))
       }).out
     },
     false,
@@ -676,27 +682,33 @@ app.post('/api/books/:book/proposals/:proposal', (req, res) => {
     ),
   )
 })
-async function artboardPageBaseline(bookId, target) {
+function artboardPageContext(page, number) {
+  return page ? { number, master: page.master || null, html: page.html } : null
+}
+
+async function artboardPageBaseline(book, target) {
   if (target.kind !== 'page') return null
-  const book = get(bookId)
   const layout = await paginate(book)
-  need(layout.pages.some(({ key }) => key === target.pageKey),
-    'The print page moved or disappeared. Check the current page layout.', 409)
-  return layout.revision
+  const index = layout.pages.findIndex(({ key }) => key === target.pageKey)
+  return { revision: layout.revision, context: artboardPageContext(layout.pages[index], index + 1) }
 }
 
 function checkPageBaseline(book, baseline) {
-  if (baseline) need(fingerprint(book) === baseline, 'The print layout changed. Try again.', 409)
+  if (!baseline) return
+  need(baseline.context, 'The print page moved or disappeared. Check the current page layout.', 409)
+  need(fingerprint(book) === baseline.revision, 'The print layout changed. Try again.', 409)
 }
 
 app.get('/api/books/:book/design-proposals', (req, res) =>
   res.json((get(req.params.book).designProposals || []).map(designProposalSummary)),
 )
-app.get('/api/books/:book/design-proposals/:proposal', (req, res) => {
+app.get('/api/books/:book/design-proposals/:proposal', async (req, res) => {
   const book = get(req.params.book)
   const proposal = findDesignProposal(book, req.params.proposal)
-  const current = artboardSnapshot(book, proposal.target)
-  res.json({ ...proposal, current, stale: current.revision !== proposal.baseRevision })
+  const baseline = await artboardPageBaseline(book, proposal.target)
+  const current = artboardSnapshot(book, proposal.target, baseline?.context)
+  const stale = (baseline && !baseline.context) || current.revision !== proposal.baseRevision
+  res.json({ ...proposal, current, stale })
 })
 app.get('/api/books/:book/design-proposals/:proposal/preview/:side', (req, res) => {
   const book = get(req.params.book)
@@ -716,11 +728,12 @@ app.post('/api/books/:book/design-proposals/:proposal/review', async (req, res) 
   const decision = designDecision.safeParse(req.body)
   need(decision.success, 'Choose whether to accept or reject this design.')
   const bookId = req.params.book
-  const proposal = findDesignProposal(get(bookId), req.params.proposal)
-  const baseline = decision.data.action === 'accept' ? await artboardPageBaseline(bookId, proposal.target) : null
+  const book = get(bookId)
+  const proposal = findDesignProposal(book, req.params.proposal)
+  const baseline = decision.data.action === 'accept' ? await artboardPageBaseline(book, proposal.target) : null
   res.json(safeBook(change(bookId, (book) => {
     checkPageBaseline(book, baseline)
-    reviewArtboard(book, findDesignProposal(book, proposal.id), decision.data)
+    reviewArtboard(book, findDesignProposal(book, proposal.id), decision.data, baseline?.context)
   }).book))
 })
 app.post('/api/books/:book/artboard-source', (req, res) => {

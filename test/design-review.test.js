@@ -40,3 +40,17 @@ test('portable design systems normalize print tokens and preserve artwork direct
   assert.doesNotMatch(designTokens(system), /red/)
   assert.deepEqual(designSettings({ designSystem: system }).designSystem, system)
 })
+
+test('page proposals require review again when the page moves or its inherited master changes', () => {
+  const target = { kind: 'page', pageKey: 'chapter:opener:0' }
+  const book = { design: designSettings() }
+  const context = { number: 2, master: 'verso', html: '<p>Chapter</p>' }
+  const baseRevision = artboardSnapshot(book, target, context).revision
+  const proposal = proposeArtboard(book, { target, source, baseRevision }, context)
+  for (const change of [{ number: 3 }, { master: 'recto' }, { html: '<p>Reflowed chapter</p>' }]) {
+    assert.throws(() => reviewArtboard(book, proposal, { action: 'accept' }, { ...context, ...change }),
+      { status: 409 })
+    assert.equal(proposal.status, 'pending')
+  }
+  assert.doesNotThrow(() => reviewArtboard(book, proposal, { action: 'accept' }, context))
+})
