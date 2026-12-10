@@ -1,3 +1,4 @@
+import { prepareArtboardSource } from './artboard-source.js'
 import { designBrief } from '../shared/design-system.js'
 import {
   artboardReadTarget, artboardSnapshot, artboardSource, designProposalSummary,
@@ -696,6 +697,11 @@ app.post('/api/books/:book/design-proposals/:proposal/review', async (req, res) 
     checkPageBaseline(book, baseline)
     reviewArtboard(book, findDesignProposal(book, proposal.id), decision.data)
   }).book))
+})
+app.post('/api/books/:book/artboard-source', (req, res) => {
+  const source = artboardSource.safeParse(req.body)
+  need(source.success, 'Provide artboard HTML and CSS within the editor’s size limits.')
+  res.json(prepareArtboardSource(source.data))
 })
 app.patch('/api/books/:book/design', (req, res) =>
   res.json(

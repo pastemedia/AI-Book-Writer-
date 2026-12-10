@@ -15,5 +15,7 @@ export function visualLayoutStyle(font = 'Georgia', size = 11, leading = 1.55, s
 .visual-layout img{display:block;max-width:100%;height:auto}.visual-layout figure img{width:100%}
 .visual-layout .layout-starter-image img{height:10em;object-fit:cover}
 .visual-layout figcaption{font-size:.85em;margin-top:.5em}.visual-layout .layout-columns{display:flex;gap:var(--book-spacing,1em)}.visual-layout .layout-column{flex:1 1 0;min-width:0}
+.visual-layout .layout-column-narrow{flex-grow:.55}.visual-layout .layout-table{border-collapse:collapse;width:100%}
+.visual-layout .layout-table :is(th,td){text-align:start;padding:.4em;border:1px solid #b5b8ac}
 .visual-layout .layout-callout{padding:1em;background:#e9eee5}.visual-layout .layout-quote{padding-inline-start:.8em;border-inline-start:2px solid var(--book-accent,#748b66)}`
 }

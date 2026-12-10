@@ -1831,3 +1831,77 @@ input.chapter-title {
   .design-review-pair { grid-template-columns: minmax(0, 1fr); }
   .design-review-side { padding: 7px; }
 }
+
+.builder-view-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.builder-component-path {
+  display: flex;
+  gap: 6px;
+  padding: 5px 16px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--builder-line);
+  background: #f6f5ef;
+}
+.builder-component-path button {
+  border: 1px solid transparent;
+  border-radius: 5px;
+  padding: 4px 7px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.builder-component-path button:hover,
+.builder-component-path button[aria-current="true"] {
+  border-color: #c2cdbd;
+  background: var(--builder-tint);
+}
+.builder-block-search { margin-top: 8px; }
+.builder-block-group h3 {
+  margin: 12px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.builder-block-group .builder-blocks { margin-bottom: 14px; }
+.builder-previewing .builder-grid {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  height: max(570px, calc(100dvh - 185px));
+}
+.builder-previewing .gjs-off-prv { display: none !important; }
+.artboard-source-dialog {
+  width: min(840px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  color: var(--ink);
+}
+.artboard-source-dialog::backdrop { background: #25262080; }
+.artboard-source-fields {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+.artboard-source-dialog .code-editor { margin-top: 10px; }
+.artboard-source-dialog .cm-editor { max-height: min(420px, 45dvh); }
+.artboard-source-dialog footer { justify-content: flex-end; margin-top: 12px; }
+
+.builder-drop-hint {
+  position: absolute;
+  z-index: 6;
+  height: 3px;
+  border-radius: 2px;
+  background: #46694c;
+  pointer-events: none;
+}
+.builder-drop-hint.free {
+  height: 12px;
+  border: 2px solid #46694c;
+  background: #fffefa;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}

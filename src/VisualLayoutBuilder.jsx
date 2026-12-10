@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import {
-  AlignLeft, ArrowLeft, Check, Columns2, Copy, FileText, Heading,
-  Image, Layers, LayoutPanelTop, List, Maximize, Minus, Plus, Quote,
-  Redo2, SeparatorHorizontal, SlidersHorizontal, Trash2, Undo2,
+  ArrowLeft, Check, Code2, Copy, Eye, EyeOff, FileText, Heading,
+  Image, Layers, LayoutPanelTop, List, Maximize, Minus, Plus, Scan,
+  Redo2, SlidersHorizontal, Trash2, Undo2,
 } from 'lucide-react'
 import grapesjs from 'grapesjs'
+import { artboardBlocks } from './artboard-blocks.js'
 import 'grapesjs/dist/css/grapes.min.css'
 import mayek from '@fontsource/noto-sans-meetei-mayek/files/noto-sans-meetei-mayek-meetei-mayek-400-normal.woff2?url'
 import bengali from '@fontsource/noto-sans-bengali/files/noto-sans-bengali-bengali-400-normal.woff2?url'
@@ -12,30 +13,14 @@ import { PrintGuideLegend, PrintGuideOverlay, PrintGuideToggle } from './PrintGu
 import { starterLayouts } from './starter-layouts.js'
 import { visualLayoutStyle } from '../shared/visual-layout.js'
 
-const blocks = [
-  ['heading', 'Heading', Heading, '<h2>Section heading</h2>'],
-  ['paragraph', 'Paragraph', AlignLeft, '<p>Write your text here.</p>'],
-  [
-    'columns',
-    'Two columns',
-    Columns2,
-    '<div class="layout-columns"><div class="layout-column"><p>First column</p></div><div class="layout-column"><p>Second column</p></div></div>',
-  ],
-  [
-    'quote',
-    'Pull quote',
-    Quote,
-    '<blockquote class="layout-quote">Add a quotation.</blockquote>',
-  ],
-  [
-    'callout',
-    'Callout',
-    LayoutPanelTop,
-    '<section class="layout-callout"><h3>Key takeaway</h3><p>Add a note.</p></section>',
-  ],
-  ['divider', 'Divider', SeparatorHorizontal, '<hr>'],
-  ['list', 'List', List, '<ul><li>First item</li><li>Second item</li></ul>'],
-]
+const Source = lazy(() => import('./ArtboardSource.jsx'))
+
+const runningBlocks = [
+  ['bookTitle', 'Book title', Heading],
+  ['sectionTitle', 'Section title', FileText],
+  ['pageNumber', 'Page number', List],
+].map(([id, label, icon]) => [id, label, icon, `<p data-running="${id}">${label}</p>`])
+
 const libraries = [
   ['Blocks', LayoutPanelTop],
   ['Layouts', FileText],
@@ -98,6 +83,11 @@ export default function VisualLayoutBuilder({
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [library, setLibrary] = useState('Blocks')
+  const [search, setSearch] = useState('')
+  const [previewing, setPreviewing] = useState(false)
+  const [outlines, setOutlines] = useState(false)
+  const [source, setSource] = useState(null)
+  const [dropHint, setDropHint] = useState(null)
   const [templateImage, setTemplateImage] = useState('')
   const [layoutName, setLayoutName] = useState('')
   const [selection, setSelection] = useState('')
@@ -107,6 +97,12 @@ export default function VisualLayoutBuilder({
   const [zoom, setZoom] = useState(100)
   const [fit, setFit] = useState(true)
   const [guideBounds, setGuideBounds] = useState(null)
+  const blockGroups = master ? [...artboardBlocks, { label: 'Running content', blocks: runningBlocks }]
+    : artboardBlocks
+  const visibleGroups = blockGroups.map((group) => ({
+    ...group, blocks: group.blocks.filter(([, label]) =>
+      label.toLowerCase().includes(search.trim().toLowerCase())),
+  })).filter((group) => group.blocks.length)
   const assetPath = '/api/books/' + book.id + '/assets/'
   const chosenImage = book.assets.find((item) => item.id === templateImage)
   const templates = starterLayouts(panel, chosenImage && imageMarkup(chosenImage, 'layout-starter-image'))
@@ -130,6 +126,12 @@ export default function VisualLayoutBuilder({
       storageManager: false,
       noticeOnUnload: false,
       panels: { defaults: [] },
+      blockManager: {
+        custom: true,
+        blocks: blockGroups.flatMap(({ label: category, blocks }) =>
+          blocks.map(([id, label, , content]) => ({ id, label, category, content, select: true }))),
+      },
+      richTextEditor: { actions: ['bold', 'italic', 'underline', 'strikethrough'] },
       layerManager: { appendTo: layers.current },
       traitManager: { appendTo: traits.current },
       styleManager: {
@@ -151,7 +153,12 @@ export default function VisualLayoutBuilder({
           {
             name: 'Size and spacing',
             open: false,
-            buildProps: ['width', 'height', 'padding', 'margin'],
+            buildProps: ['width', 'height', 'max-width', 'padding', 'margin'],
+          },
+          {
+            name: 'Layout',
+            open: false,
+            buildProps: ['display', 'flex-direction', 'justify-content', 'align-items', 'gap'],
           },
           {
             name: 'Position',
@@ -224,6 +231,7 @@ export default function VisualLayoutBuilder({
       // Rehydrate the saved project from canonical, sanitized artboard markup.
       if (current?.project?.pages?.length) {
         instance.loadProjectData({
+          assets: book.assets.map(({ id, name }) => ({ src: assetPath + id, name })),
           pages: current.project.pages.map((page) => ({
             component: page.component.replaceAll(
               'src="/asset/',
@@ -313,47 +321,67 @@ export default function VisualLayoutBuilder({
     )
       onClose()
   }
+  function dropTarget(position) {
+    const instance = editor.current
+    const frame = instance.Canvas.getFrameEl()
+    const bounds = frame.getBoundingClientRect()
+    if (position.x < bounds.left || position.x > bounds.right
+      || position.y < bounds.top || position.y > bounds.bottom) return null
+    const x = ((position.x - bounds.left) * frame.clientWidth) / bounds.width
+    const y = ((position.y - bounds.top) * frame.clientHeight) / bounds.height
+    const wrapper = instance.getWrapper()
+    if (freePlacement) return { frame, bounds, x, y, parent: wrapper }
+    const hit = instance.Canvas.getDocument()?.elementFromPoint(x, y)
+    const column = wrapper.find('.layout-column').find((item) => item.getEl()?.contains(hit))
+    const parent = column || wrapper
+    const children = parent.components().models
+    const next = children.findIndex((child) => {
+      const rect = child.getEl()?.getBoundingClientRect()
+      return rect && y < (rect.top + rect.bottom) / 2
+    })
+    const at = next < 0 ? children.length : next
+    const before = children[at]?.getEl()?.getBoundingClientRect()
+    const after = children[at - 1]?.getEl()?.getBoundingClientRect()
+    const area = parent.getEl().getBoundingClientRect()
+    return { frame, bounds, x: area.left, y: before?.top ?? after?.bottom ?? area.top,
+      width: area.width, parent, at }
+  }
+
   function insert(html, position) {
     const instance = editor.current
     if (!instance) return
     let items
     if (position) {
-      const wrapper = instance.getWrapper()
-      const frame = instance.Canvas.getFrameEl()
-      const bounds = frame.getBoundingClientRect()
-      if (
-        position.x < bounds.left ||
-        position.x > bounds.right ||
-        position.y < bounds.top ||
-        position.y > bounds.bottom
-      )
-        return
-      const canvasX =
-        ((position.x - bounds.left) * frame.clientWidth) / bounds.width
-      const canvasY =
-        ((position.y - bounds.top) * frame.clientHeight) / bounds.height
-      if (freePlacement) {
-        items = wrapper.append(html)
-        for (const item of items) item.addStyle({
-          position: 'absolute',
-          left: `${(100 * canvasX / frame.clientWidth).toFixed(2)}%`,
-          top: `${(100 * canvasY / frame.clientHeight).toFixed(2)}%`,
-        })
-      } else {
-        const element = instance.Canvas.getDocument()?.elementFromPoint(canvasX, canvasY)
-        const siblings = wrapper.components().models
-        const target = siblings.find((item) => item.getEl()?.contains(element))
-        const at = target ? siblings.indexOf(target) + 1 : siblings.length
-        const column = target
-          ?.find('.layout-column')
-          .find((item) => item.getEl()?.contains(element))
-        items = column ? column.append(html) : wrapper.append(html, { at })
-      }
+      const target = dropTarget(position)
+      if (!target) return
+      items = target.parent.append(html, { at: target.at })
+      if (freePlacement) for (const item of items) item.addStyle({
+        position: 'absolute',
+        left: `${(100 * target.x / target.frame.clientWidth).toFixed(2)}%`,
+        top: `${(100 * target.y / target.frame.clientHeight).toFixed(2)}%`,
+      })
     } else {
       items = instance.addComponents(html)
     }
     if (items?.length) instance.select(items[0])
   }
+
+  function showDropHint(event) {
+    const origin = blockDrag.current
+    if (!origin || Math.hypot(event.clientX - origin.x, event.clientY - origin.y) < 6) return
+    const target = dropTarget({ x: event.clientX, y: event.clientY })
+    if (!target) return setDropHint(null)
+    const artboard = shell.current.parentElement.getBoundingClientRect()
+    const { bounds, frame } = target
+    const scaleX = bounds.width / frame.clientWidth
+    const scaleY = bounds.height / frame.clientHeight
+    setDropHint({
+      left: bounds.left - artboard.left + target.x * scaleX,
+      top: bounds.top - artboard.top + target.y * scaleY,
+      width: freePlacement ? 12 : target.width * scaleX,
+    })
+  }
+
   function beginBlock(event) {
     if (event.button !== 0) return
     dragged.current = false
@@ -363,6 +391,7 @@ export default function VisualLayoutBuilder({
   function endBlock(event, html) {
     const origin = blockDrag.current
     blockDrag.current = null
+    setDropHint(null)
     if (
       !origin ||
       Math.hypot(event.clientX - origin.x, event.clientY - origin.y) < 6
@@ -371,15 +400,36 @@ export default function VisualLayoutBuilder({
     dragged.current = true
     insert(html, { x: event.clientX, y: event.clientY })
   }
+  function artboardSource() {
+    return {
+      html: editor.current.getHtml().replace(assetPattern, '/asset/'),
+      css: editor.current.getCss({ avoidProtected: true }) || '',
+    }
+  }
+
+  function loadSource(value) {
+    const instance = editor.current
+    instance.select()
+    instance.setComponents(value.html.replaceAll('src="/asset/', 'src="' + assetPath))
+    instance.setStyle(value.css)
+    setSource(null)
+    setError('')
+  }
+
+  function togglePreview() {
+    const next = !previewing
+    const instance = editor.current
+    if (next) instance.runCommand('core:preview')
+    else instance.stopCommand('core:preview')
+    setPreviewing(next)
+  }
+
   async function save(name = '') {
     if (!editor.current || saving) return
     setSaving(true)
     setError('')
     try {
-      await onSave({
-        html: editor.current.getHtml().replace(assetPattern, '/asset/'),
-        css: editor.current.getCss({ avoidProtected: true }) || '',
-      }, name)
+      await onSave(artboardSource(), name)
     } catch (error) {
       setError(error.message)
     } finally {
@@ -401,17 +451,21 @@ export default function VisualLayoutBuilder({
     insert(builder.html.replaceAll('src="/asset/', 'src="' + assetPath))
   }
 
-  function blockTile(key, label, Icon, html) {
+  function blockTile(key, label, Icon, fallback) {
+    const block = editor.current?.BlockManager.get(key)
+    const html = block?.get('content') || fallback
     return (
       <button
         key={key}
         type="button"
-        disabled={!ready || saving}
+        disabled={!ready || saving || previewing}
         onPointerDown={beginBlock}
+        onPointerMove={showDropHint}
         onPointerUp={(event) => endBlock(event, html)}
         onPointerCancel={() => {
           blockDrag.current = null
           dragged.current = false
+          setDropHint(null)
         }}
         onClick={(event) => {
           if (!dragged.current || event.detail === 0) insert(html)
@@ -426,12 +480,15 @@ export default function VisualLayoutBuilder({
 
   const instance = ready ? editor.current : null
   const selected = instance?.getSelected()
+  const trail = []
+  for (let component = selected; component && !component.is('wrapper'); component = component.parent())
+    trail.unshift(component)
   const layouts = instance?.getWrapper().find('[data-layout]') || []
   const focusedLayout = layouts.find((item) =>
     selected && (item === selected || item.getEl()?.contains(selected.getEl()))) || layouts[0]
 
   return (
-    <div className="visual-builder">
+    <div className={`visual-builder${previewing ? ' builder-previewing' : ''}`}>
       <header className="builder-toolbar">
         <div className="builder-heading">
           <button className="builder-icon" onClick={cancel} disabled={saving}
@@ -445,24 +502,44 @@ export default function VisualLayoutBuilder({
         </div>
         <div className="builder-tools">
           <button className="builder-icon" aria-label="Undo" title="Undo"
-            disabled={!ready || saving || !history.undo}
+            disabled={!ready || saving || previewing || !history.undo}
             onClick={() => editor.current.UndoManager.undo()}>
             <Undo2 size={18} />
           </button>
           <button className="builder-icon" aria-label="Redo" title="Redo"
-            disabled={!ready || saving || !history.redo}
+            disabled={!ready || saving || previewing || !history.redo}
             onClick={() => editor.current.UndoManager.redo()}>
             <Redo2 size={18} />
           </button>
           <button className="builder-icon" aria-label="Duplicate selected" title="Duplicate selected"
-            disabled={!ready || saving || !selection}
+            disabled={!ready || saving || previewing || !selection}
             onClick={() => editor.current.runCommand('tlb-clone')}>
             <Copy size={17} />
           </button>
           <button className="builder-icon" aria-label="Remove selected" title="Remove selected"
-            disabled={!ready || saving || !selection}
+            disabled={!ready || saving || previewing || !selection}
             onClick={() => editor.current.getSelected()?.remove()}>
             <Trash2 size={17} />
+          </button>
+        </div>
+        <div className="builder-view-tools" role="group" aria-label="Canvas tools">
+          <button type="button" className="builder-fit" aria-pressed={outlines} disabled={!ready || previewing}
+            onClick={() => {
+              const next = !outlines
+              if (next) editor.current.runCommand('core:component-outline')
+              else editor.current.stopCommand('core:component-outline')
+              setOutlines(next)
+            }}>
+            <Scan size={16} aria-hidden="true" /> Outlines
+          </button>
+          <button type="button" className="builder-fit" aria-pressed={previewing} disabled={!ready || saving}
+            onClick={togglePreview}>
+            {previewing ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
+            {previewing ? 'Back to editing' : 'Preview artboard'}
+          </button>
+          <button type="button" className="builder-fit" disabled={!ready || saving || previewing}
+            onClick={() => setSource(artboardSource())}>
+            <Code2 size={16} aria-hidden="true" /> Source
           </button>
         </div>
         <div className="builder-save">
@@ -474,8 +551,18 @@ export default function VisualLayoutBuilder({
         </div>
       </header>
       {error && <p className="notice" role="alert">{error}</p>}
+      {!previewing && trail.length > 0 && (
+        <nav className="builder-component-path" aria-label="Selected element path">
+          {trail.map((component) => <button type="button" key={component.cid}
+            aria-current={component === selected ? 'true' : undefined}
+            onClick={() => editor.current.select(component)}>{component.getName()}</button>)}
+        </nav>
+      )}
+      {source && <Suspense fallback={<p role="status">Loading source editor…</p>}>
+        <Source bookId={book.id} source={source} onLoad={loadSource} onClose={() => setSource(null)} />
+      </Suspense>}
       <div className="builder-grid" aria-busy={!ready}>
-        <aside className="builder-sidebar builder-library" aria-label="Artboard library">
+        <aside className="builder-sidebar builder-library" aria-label="Artboard library" hidden={previewing}>
           <div className="builder-library-nav" aria-label="Library views" role="group">
             {libraries.map(([label, Icon]) => (
               <button key={label} type="button" aria-pressed={library === label}
@@ -487,19 +574,18 @@ export default function VisualLayoutBuilder({
           </div>
           <div className="builder-library-panel" hidden={library !== 'Blocks'}>
             <h2>Elements</h2>
-            <p>Click to insert or drag onto the page.</p>
-            <div className="builder-blocks">{blocks.map((block) => blockTile(...block))}</div>
-            {master && <>
-              <h2>Running content</h2>
-              <div className="builder-blocks">
-                {[
-                  ['bookTitle', 'Book title', Heading],
-                  ['sectionTitle', 'Section title', FileText],
-                  ['pageNumber', 'Page number', List],
-                ].map(([key, label, Icon]) => blockTile(key, label, Icon,
-                  `<p data-running="${key}">${label}</p>`))}
-              </div>
-            </>}
+            <p>Click or drag to add a block. Double-click text to edit it.</p>
+            <label className="field builder-block-search">
+              <span>Find a block</span>
+              <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
+            </label>
+            {!visibleGroups.length && <p>No blocks match your search.</p>}
+            {visibleGroups.map(({ label, blocks }) => (
+              <section key={label} className="builder-block-group">
+                <h3>{label}</h3>
+                <div className="builder-blocks">{blocks.map((block) => blockTile(...block))}</div>
+              </section>
+            ))}
           </div>
           <div className="builder-library-panel" hidden={library !== 'Layouts'}>
             <h2>Starter layouts</h2>
@@ -573,7 +659,9 @@ export default function VisualLayoutBuilder({
         <div className="builder-workspace">
           <div className="builder-artboard">
             <div className="builder-canvas" ref={shell} />
-            {guidesVisible && guideBounds && (
+            {dropHint && <div className={`builder-drop-hint${freePlacement ? ' free' : ''}`}
+              style={dropHint} aria-hidden="true" />}
+            {guidesVisible && !previewing && guideBounds && (
               <PrintGuideOverlay guides={guides} anchor={guideAnchor} style={guideBounds} />
             )}
           </div>
@@ -587,20 +675,20 @@ export default function VisualLayoutBuilder({
               disabled={!ready || zoom >= 150} onClick={() => changeZoom(10)}>
               <Plus size={16} />
             </button>
-            <button type="button" className="builder-fit" aria-pressed={freePlacement} disabled={!ready || saving}
+            <button type="button" className="builder-fit" aria-pressed={freePlacement} disabled={!ready || saving || previewing}
               onClick={() => {
                 const next = !freePlacement
                 editor.current.setDragMode(next ? 'absolute' : '')
                 setFreePlacement(next)
               }}>Free placement</button>
-            <PrintGuideToggle visible={guidesVisible} onToggle={onToggleGuides} />
+            {!previewing && <PrintGuideToggle visible={guidesVisible} onToggle={onToggleGuides} />}
             <button className="builder-fit" aria-pressed={fit} disabled={!ready}
               onClick={() => setFit(true)}>
               <Maximize size={14} aria-hidden="true" /> Fit page
             </button>
           </footer>
         </div>
-        <aside className="builder-sidebar builder-inspector" aria-label="Element inspector">
+        <aside className="builder-sidebar builder-inspector" aria-label="Element inspector" hidden={previewing}>
           <h2><SlidersHorizontal size={16} aria-hidden="true" /> Inspector</h2>
           <p className="builder-selection">{selection || 'Select an element on the page or in Layers to edit its styles.'}</p>
           {imageSelected && book.assets.length > 0 && (
