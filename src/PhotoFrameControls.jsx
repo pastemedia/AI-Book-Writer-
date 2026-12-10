@@ -32,6 +32,9 @@ export default function PhotoFrameControls({ frame, assets, insertPhoto, disable
   const [pan, setPan] = useState(false)
   const [position, setPosition] = useState(null)
   const [, setCropRevision] = useState(0)
+  const frameClasses = frame.getClasses()
+  const defaultRatio = frameClasses.includes('layout-photo-portrait') ? '2/3'
+    : frameClasses.includes('layout-photo-square') ? '1/1' : '4/3'
   const savedCrop = readCrop(image)
   const crop = position || savedCrop
   function saveCrop(next) {
@@ -100,7 +103,7 @@ export default function PhotoFrameControls({ frame, assets, insertPhoto, disable
     <details className="builder-traits" open>
       <summary>Photo frame</summary>
       <label className="field"><span>Frame shape</span>
-        <select value={frame.getStyle()['aspect-ratio'] || '4/3'} disabled={disabled}
+        <select value={frame.getStyle()['aspect-ratio'] || defaultRatio} disabled={disabled}
           onChange={(event) => frame.addStyle({ 'aspect-ratio': event.target.value, height: 'auto' })}>
           <option value="4/3">Landscape</option>
           <option value="1/1">Square</option>

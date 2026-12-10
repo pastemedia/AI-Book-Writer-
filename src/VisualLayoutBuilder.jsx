@@ -8,7 +8,7 @@ import {
   Redo2, SlidersHorizontal, Trash2, Undo2,
 } from 'lucide-react'
 import grapesjs from 'grapesjs'
-import { artboardBlocks } from './artboard-blocks.js'
+import { artboardBlocks, filterArtboardBlocks } from './artboard-blocks.js'
 import 'grapesjs/dist/css/grapes.min.css'
 import mayek from '@fontsource/noto-sans-meetei-mayek/files/noto-sans-meetei-mayek-meetei-mayek-400-normal.woff2?url'
 import bengali from '@fontsource/noto-sans-bengali/files/noto-sans-bengali-bengali-400-normal.woff2?url'
@@ -87,6 +87,7 @@ export default function VisualLayoutBuilder({
   const [error, setError] = useState('')
   const [library, setLibrary] = useState('Blocks')
   const [search, setSearch] = useState('')
+  const [blockCategory, setBlockCategory] = useState('')
   const [previewing, setPreviewing] = useState(false)
   const [outlines, setOutlines] = useState(false)
   const [source, setSource] = useState(null)
@@ -103,10 +104,7 @@ export default function VisualLayoutBuilder({
   const [guideBounds, setGuideBounds] = useState(null)
   const blockGroups = master ? [...artboardBlocks, { label: 'Running content', blocks: runningBlocks }]
     : artboardBlocks
-  const visibleGroups = blockGroups.map((group) => ({
-    ...group, blocks: group.blocks.filter(([, label]) =>
-      label.toLowerCase().includes(search.trim().toLowerCase())),
-  })).filter((group) => group.blocks.length)
+  const visibleGroups = filterArtboardBlocks(blockGroups, blockCategory, search)
   const assetPath = '/api/books/' + book.id + '/assets/'
   const chosenImage = book.assets.find((item) => item.id === templateImage)
   const templates = starterLayouts(panel, chosenImage && imageMarkup(chosenImage, 'layout-starter-image'))
@@ -499,7 +497,7 @@ export default function VisualLayoutBuilder({
     insert(builder.html.replaceAll('src="/asset/', 'src="' + assetPath))
   }
 
-  function blockTile(key, label, Icon, fallback) {
+  function blockTile(key, label, Icon, fallback, metadata) {
     const block = editor.current?.BlockManager.get(key)
     const html = block?.get('content') || fallback
     return (
@@ -520,8 +518,10 @@ export default function VisualLayoutBuilder({
           dragged.current = false
         }}
       >
-        <Icon size={18} aria-hidden="true" />
-        {label}
+        <span className="builder-block-preview" aria-hidden="true" data-layout-preview={metadata?.preview}>
+          {metadata?.preview ? <><i /><i /><i /></> : <Icon size={20} />}
+        </span>
+        <span>{label}</span>
       </button>
     )
   }
@@ -626,12 +626,21 @@ export default function VisualLayoutBuilder({
           </div>
           <div className="builder-library-panel" hidden={library !== 'Blocks'}>
             <h2>Elements</h2>
-            <p>Click or drag to add a block. Double-click text to edit it.</p>
-            <label className="field builder-block-search">
-              <span>Find a block</span>
-              <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
-            </label>
-            {!visibleGroups.length && <p>No blocks match your search.</p>}
+            <p className="builder-block-help">Click or drag to add a block. Double-click text to edit it.</p>
+            <div className="builder-block-filters">
+              <label className="field builder-block-search">
+                <span>Find a block</span>
+                <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
+              </label>
+              <label className="field builder-block-category">
+                <span>Block category</span>
+                <select value={blockCategory} onChange={(event) => setBlockCategory(event.target.value)}>
+                  <option value="">All categories</option>
+                  {blockGroups.map(({ label }) => <option key={label}>{label}</option>)}
+                </select>
+              </label>
+            </div>
+            {!visibleGroups.length && <p>No blocks match your filters.</p>}
             {visibleGroups.map(({ label, blocks }) => (
               <section key={label} className="builder-block-group">
                 <h3>{label}</h3>
