@@ -1,3 +1,4 @@
+import ArtboardBlockControls from './ArtboardBlockControls.jsx'
 import ArtboardArrange from './ArtboardArrange.jsx'
 import PhotoFrameControls, { findPhotoFrame, photoFrameClass } from './PhotoFrameControls.jsx'
 import { containsLockedLayer, lockedAncestor, syncLayerLocks } from './artboard-arrange.js'
@@ -762,6 +763,9 @@ export default function VisualLayoutBuilder({
             : selection || 'Select an element. Ctrl/⌘-click to select multiple layers.'}</p>
           {instance && <ArtboardArrange editor={instance} selected={selectedLayers} disabled={saving}
             onChange={() => updateSelection((previous) => previous + 1)} />}
+          {instance && selectedLayers.length === 1 && (
+            <ArtboardBlockControls editor={instance} selected={selected} disabled={saving} />
+          )}
           {photoFrame && <PhotoFrameControls key={photoFrame.getId()} frame={photoFrame}
             assets={book.assets} insertPhoto={insertPhoto} disabled={saving || Boolean(locked)} />}
           {imageSelected && !photoFrame && !locked && book.assets.length > 0 && (

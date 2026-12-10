@@ -32,6 +32,11 @@ export function visualLayoutStyle(font = 'Georgia', size = 11, leading = 1.55, s
 .visual-layout .layout-layer-group{isolation:isolate}
 .visual-layout figcaption{font-size:.85em;margin-top:.5em}.visual-layout .layout-columns{display:flex;gap:var(--book-spacing,1em)}.visual-layout .layout-column{flex:1 1 0;min-width:0}
 .visual-layout .layout-column-narrow{flex-grow:.55}.visual-layout .layout-table{border-collapse:collapse;width:100%}
-.visual-layout .layout-table :is(th,td){text-align:start;padding:.4em;border:1px solid #b5b8ac}
+.visual-layout .layout-table :is(th,td){text-align:start;vertical-align:top;padding:.4em;border:1px solid #b5b8ac}
+.visual-layout .layout-table :is(th,td)>p{margin:0}.visual-layout .layout-table thead th{background:#e9eee5}
+.visual-layout .layout-table-striped tbody tr:nth-child(even){background:#f1f3ed}
+.visual-layout .layout-table-minimal :is(th,td){border:0;border-bottom:1px solid #b5b8ac}
+.visual-layout .layout-table-minimal thead th{background:transparent;border-bottom:2px solid var(--book-accent,#748b66)}
+.visual-layout .layout-table-compact :is(th,td){padding:.18em .3em}
 .visual-layout .layout-callout{padding:1em;background:#e9eee5}.visual-layout .layout-quote{padding-inline-start:.8em;border-inline-start:2px solid var(--book-accent,#748b66)}`
 }

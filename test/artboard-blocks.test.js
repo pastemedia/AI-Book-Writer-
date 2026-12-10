@@ -21,3 +21,11 @@ test('the block catalog has stable unique IDs and canonical editable markup', ()
   const pair = blocks.find(([id]) => id === 'photo-pair')
   assert.equal((prepareArtboardSource({ html: pair[3], css: '' }).html.match(/layout-photo-frame/g) || []).length, 2)
 })
+
+test('starter table includes a semantic header and editable cells beyond a two-by-two grid', () => {
+  const [, , , markup] = artboardBlocks.flatMap(({ blocks }) => blocks).find(([id]) => id === 'table')
+  const { html } = prepareArtboardSource({ html: markup, css: '' })
+  assert.equal((html.match(/<tr>/g) || []).length, 4)
+  assert.equal((html.match(/<th scope="col"><p>/g) || []).length, 3)
+  assert.equal((html.match(/<td><p>/g) || []).length, 9)
+})

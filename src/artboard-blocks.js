@@ -81,7 +81,8 @@ export const artboardBlocks = [
       ['list', 'List', List, '<ul><li>First item</li><li>Second item</li></ul>', { terms: 'bullets' }],
       ['numbered-list', 'Numbered list', ListChecks, '<ol><li>First step</li><li>Second step</li></ol>',
         { terms: 'ordered steps instructions' }],
-      ['table', 'Table', Table2, '<table class="layout-table"><thead><tr><th>Item</th><th>Details</th></tr></thead><tbody><tr><td>Entry</td><td>Add details</td></tr></tbody></table>'],
+      ['table', 'Table', Table2, '<table class="layout-table"><thead><tr><th scope="col"><p>Item</p></th><th scope="col"><p>Details</p></th><th scope="col"><p>Notes</p></th></tr></thead><tbody>' +
+        '<tr><td><p>Entry</p></td><td><p>Add details</p></td><td><p>Add a note</p></td></tr>'.repeat(3) + '</tbody></table>'],
     ],
   },
   {
