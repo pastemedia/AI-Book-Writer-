@@ -1,3 +1,5 @@
+import { PrintGuideLegend, PrintGuideOverlay, PrintGuideToggle } from './PrintGuides.jsx'
+import { printGuides, snapToPrintGuide } from './print-guides.js'
 import { hasFrontCover } from '../shared/visual-layout.js'
 import IndicTyping from './IndicTyping.jsx'
 import { bookLanguages } from '../shared/indic-languages.js'
@@ -1992,6 +1994,8 @@ const VisualLayoutBuilder = lazy(() => import('./VisualLayoutBuilder.jsx'))
 
 function Design({ book, update, report, notify }) {
   const [builderOpen, setBuilderOpen] = useState(false)
+  const [guidesVisible, setGuidesVisible] = useState(true)
+  const [snap, setSnap] = useState(false)
   const [mode, setMode] = useState('Interior')
   const [design, setDesign] = useState(book.design)
   const [drawing, setDrawing] = useState(false)
@@ -2076,6 +2080,50 @@ function Design({ book, update, report, notify }) {
     mode === 'Cover' ? layerList.filter((l) => l.panel === panel) : layerList
   const editingLayer =
     mode === 'Cover' || mode === 'Page composition' || editingMaster
+  const canCover = mode === 'Cover'
+  const canvasWidth = canCover
+    ? (panel === 'spine' ? Number(wrap.spine || 15) : Number(design.width))
+    : Number(book.design.width)
+  const canvasHeight = Number(canCover ? design.height : book.design.height)
+  const bleed = Math.max(0, Math.min(25, Number(wrap.bleed) || 0))
+  const guides = printGuides(canCover ? design : book.design, canvasWidth, canvasHeight, {
+    panel: canCover ? panel : '',
+    bleed,
+    verso: index % 2 === 1,
+  })
+  const trim = guides.find((guide) => guide.kind === 'trim')
+  const bleedGuide = guides.find((guide) => guide.kind === 'bleed')
+  const toggleGuides = () => setGuidesVisible(!guidesVisible)
+  const guideBar = (
+    <div className="composition-guide-controls">
+      <div className="actions">
+        <PrintGuideToggle visible={guidesVisible} onToggle={toggleGuides} />
+        <button type="button" className="print-guide-toggle" aria-pressed={snap}
+          onClick={() => setSnap(!snap)}>Snap to guides</button>
+      </div>
+      {guidesVisible && <PrintGuideLegend guides={guides} />}
+    </div>
+  )
+  function framedCanvas(children) {
+    return (
+      <div className="print-guide-stage" style={guidesVisible && bleedGuide ? {
+        paddingTop: `${bleed}mm`,
+        paddingBottom: `${bleed}mm`,
+        paddingLeft: `${-bleedGuide.left}mm`,
+        paddingRight: `${bleedGuide.right - canvasWidth}mm`,
+      } : undefined}>
+        <div className="print-artboard">
+          {children}
+          {guidesVisible && <PrintGuideOverlay guides={guides} anchor={trim} />}
+        </div>
+      </div>
+    )
+  }
+  function positionOnAxis(value, extent, pixels, axis, max = 100) {
+    if (!snap) return Math.max(0, Math.min(max, value))
+    const mm = axis === 'x' ? canvasWidth : canvasHeight
+    return snapToPrintGuide(value, extent, { mm, pixels }, guides, axis, max)
+  }
   async function refreshLayout() {
     const generation = ++sequence.current
     try {
@@ -2208,11 +2256,9 @@ function Design({ book, update, report, notify }) {
   }
   function framePoint(event) {
     const bounds = event.currentTarget.getBoundingClientRect()
-    const percent = (value, length) =>
-      Math.max(0, Math.min(100, (100 * value) / length))
     return {
-      x: percent(event.clientX - bounds.left, bounds.width),
-      y: percent(event.clientY - bounds.top, bounds.height),
+      x: positionOnAxis((100 * (event.clientX - bounds.left)) / bounds.width, 0, bounds.width, 'x'),
+      y: positionOnAxis((100 * (event.clientY - bounds.top)) / bounds.height, 0, bounds.height, 'y'),
     }
   }
   function frameBounds(event) {
@@ -2285,19 +2331,13 @@ function Design({ book, update, report, notify }) {
     if (!kind) return
     event.preventDefault()
     const bounds = event.currentTarget.getBoundingClientRect()
-    const width = blocks[kind]?.width || 80
+    const block = blocks[kind]
+    if (!block) return
+    const width = block.width || 80
+    const height = block.height || 0
     addBlock(kind, {
-      x: Math.max(
-        0,
-        Math.min(
-          100 - width,
-          (100 * (event.clientX - bounds.left)) / bounds.width,
-        ),
-      ),
-      y: Math.max(
-        0,
-        Math.min(95, (100 * (event.clientY - bounds.top)) / bounds.height),
-      ),
+      x: positionOnAxis((100 * (event.clientX - bounds.left)) / bounds.width, width, bounds.width, 'x', 100 - width),
+      y: positionOnAxis((100 * (event.clientY - bounds.top)) / bounds.height, height, bounds.height, 'y', 95),
     })
   }
   function allowBlockDrop(event) {
@@ -2361,29 +2401,24 @@ function Design({ book, update, report, notify }) {
       top: item.y,
       width: bounds.width,
       height: bounds.height,
+      itemHeight: (100 * e.currentTarget.getBoundingClientRect().height) / bounds.height,
     }
     setSelected(item.id)
   }
   function move(e) {
     if (!drag.current) return
-    const { id, x, y, left, top, width, height } = drag.current
+    const { id, x, y, left, top, width, height, itemHeight } = drag.current
     setLayers(
       layerList.map((item) =>
         item.id === id
           ? {
               ...item,
-              x: Number(
-                Math.max(
-                  0,
-                  Math.min(100, left + ((e.clientX - x) * 100) / width),
-                ).toFixed(2),
-              ),
-              y: Number(
-                Math.max(
-                  0,
-                  Math.min(100, top + ((e.clientY - y) * 100) / height),
-                ).toFixed(2),
-              ),
+              x: Number(positionOnAxis(
+                left + ((e.clientX - x) * 100) / width, Number(item.width), width, 'x',
+              ).toFixed(2)),
+              y: Number(positionOnAxis(
+                top + ((e.clientY - y) * 100) / height, itemHeight, height, 'y',
+              ).toFixed(2)),
             }
           : item,
       ),
@@ -2416,11 +2451,6 @@ function Design({ book, update, report, notify }) {
       }}
     />
   )
-  const canCover = mode === 'Cover'
-  const canvasWidth =
-    canCover && panel === 'spine'
-      ? Number(wrap.spine || 15)
-      : Number(design.width)
   async function saveBuilder(builder) {
     const nextDesign = canCover
       ? {
@@ -2451,6 +2481,9 @@ function Design({ book, update, report, notify }) {
     const height = canCover
       ? Number(design.height)
       : design.height - design.top - design.bottom
+    const builderGuides = canCover ? guides : printGuides(
+      design, Number(design.width), Number(design.height), { verso: index % 2 === 1 },
+    )
     return (
       <section className="stage design-stage builder-stage">
         <Suspense
@@ -2461,6 +2494,10 @@ function Design({ book, update, report, notify }) {
             width={Math.max(1, width)}
             height={Math.max(1, height)}
             current={current}
+            guides={builderGuides}
+            guideAnchor={canCover ? trim : builderGuides.find((guide) => guide.kind === 'content')}
+            guidesVisible={guidesVisible}
+            onToggleGuides={toggleGuides}
             artboardLabel={canCover ? `Cover · ${panel}` : `Print page ${index + 1}`}
             onSave={saveBuilder}
             onClose={() => setBuilderOpen(false)}
@@ -2593,6 +2630,7 @@ function Design({ book, update, report, notify }) {
       ) : (
         <div className="design-grid">
           <div className="preview-area">
+            {editingLayer && (canCover || layout?.count > 0) && guideBar}
             {canCover ? (
               <>
                 <div className="segmented cover-tabs">
@@ -2609,52 +2647,54 @@ function Design({ book, update, report, notify }) {
                     </button>
                   ))}
                 </div>
-                <div
-                  className="layer-canvas cover-canvas"
-                  onDragOver={allowBlockDrop}
-                  onDrop={dropBlock}
-                  ref={canvas}
-                  style={{
-                    width: canvasWidth + 'mm',
-                    height: design.height + 'mm',
-                  }}
-                >
-                  {design.coverBuilders?.[panel]?.html && (
-                    <iframe
-                      title={'Cover layout: ' + panel}
-                      sandbox=""
-                      src={
-                        '/api' +
-                        endpoint +
-                        '/cover-preview/' +
-                        panel +
-                        '?width=' +
-                        canvasWidth +
-                        '&updated=' +
-                        encodeURIComponent(book.updated || '')
-                      }
-                      style={{
-                        width: canvasWidth + 'mm',
-                        height: design.height + 'mm',
-                      }}
-                    />
-                  )}
-                  {frameTool}
-                  {activeLayers.map((item) => (
-                    <Layer
-                      key={item.id}
-                      item={displayLayer(item)}
-                      active={selected === item.id}
-                      book={book}
-                      begin={begin}
-                      move={move}
-                      stop={() => {
-                        drag.current = null
-                      }}
-                      select={setSelected}
-                    />
-                  ))}
-                </div>
+                {framedCanvas(
+                  <div
+                    className="layer-canvas cover-canvas"
+                    onDragOver={allowBlockDrop}
+                    onDrop={dropBlock}
+                    ref={canvas}
+                    style={{
+                      width: canvasWidth + 'mm',
+                      height: design.height + 'mm',
+                    }}
+                  >
+                    {design.coverBuilders?.[panel]?.html && (
+                      <iframe
+                        title={'Cover layout: ' + panel}
+                        sandbox=""
+                        src={
+                          '/api' +
+                          endpoint +
+                          '/cover-preview/' +
+                          panel +
+                          '?width=' +
+                          canvasWidth +
+                          '&updated=' +
+                          encodeURIComponent(book.updated || '')
+                        }
+                        style={{
+                          width: canvasWidth + 'mm',
+                          height: design.height + 'mm',
+                        }}
+                      />
+                    )}
+                    {frameTool}
+                    {activeLayers.map((item) => (
+                      <Layer
+                        key={item.id}
+                        item={displayLayer(item)}
+                        active={selected === item.id}
+                        book={book}
+                        begin={begin}
+                        move={move}
+                        stop={() => {
+                          drag.current = null
+                        }}
+                        select={setSelected}
+                      />
+                    ))}
+                  </div>
+                )}
               </>
             ) : layout?.count ? (
               <>
@@ -2674,44 +2714,46 @@ function Design({ book, update, report, notify }) {
                     </div>
                   </>
                 ) : (
-                  <div
-                    className="layer-canvas"
-                    onDragOver={allowBlockDrop}
-                    onDrop={dropBlock}
-                    ref={canvas}
-                    style={{
-                      width: book.design.width + 'mm',
-                      height: book.design.height + 'mm',
-                    }}
-                  >
-                    {iframe(index)}
-                    {frameTool}
-                    {showDefaultFolio && (
-                      <span className="canvas-folio">{index + 1}</span>
-                    )}
-                    {inheritedLayers.map((item) => (
-                      <Layer
-                        key={'master-' + item.id}
-                        item={displayLayer(item)}
-                        book={book}
-                        inherited
-                      />
-                    ))}
-                    {activeLayers.map((item) => (
-                      <Layer
-                        key={item.id}
-                        item={displayLayer(item)}
-                        active={selected === item.id}
-                        book={book}
-                        begin={begin}
-                        move={move}
-                        stop={() => {
-                          drag.current = null
-                        }}
-                        select={setSelected}
-                      />
-                    ))}
-                  </div>
+                  framedCanvas(
+                    <div
+                      className="layer-canvas"
+                      onDragOver={allowBlockDrop}
+                      onDrop={dropBlock}
+                      ref={canvas}
+                      style={{
+                        width: book.design.width + 'mm',
+                        height: book.design.height + 'mm',
+                      }}
+                    >
+                      {iframe(index)}
+                      {frameTool}
+                      {showDefaultFolio && (
+                        <span className="canvas-folio">{index + 1}</span>
+                      )}
+                      {inheritedLayers.map((item) => (
+                        <Layer
+                          key={'master-' + item.id}
+                          item={displayLayer(item)}
+                          book={book}
+                          inherited
+                        />
+                      ))}
+                      {activeLayers.map((item) => (
+                        <Layer
+                          key={item.id}
+                          item={displayLayer(item)}
+                          active={selected === item.id}
+                          book={book}
+                          begin={begin}
+                          move={move}
+                          stop={() => {
+                            drag.current = null
+                          }}
+                          select={setSelected}
+                        />
+                      ))}
+                    </div>
+                  )
                 )}
               </>
             ) : (

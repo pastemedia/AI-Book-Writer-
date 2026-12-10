@@ -8,6 +8,7 @@ import grapesjs from 'grapesjs'
 import 'grapesjs/dist/css/grapes.min.css'
 import mayek from '@fontsource/noto-sans-meetei-mayek/files/noto-sans-meetei-mayek-meetei-mayek-400-normal.woff2?url'
 import bengali from '@fontsource/noto-sans-bengali/files/noto-sans-bengali-bengali-400-normal.woff2?url'
+import { PrintGuideLegend, PrintGuideOverlay, PrintGuideToggle } from './PrintGuides.jsx'
 import { visualLayoutStyle } from '../shared/visual-layout.js'
 
 const blocks = [
@@ -85,6 +86,10 @@ export default function VisualLayoutBuilder({
   height,
   current,
   artboardLabel,
+  guides,
+  guideAnchor,
+  guidesVisible,
+  onToggleGuides,
   onSave,
   onClose,
 }) {
@@ -102,6 +107,7 @@ export default function VisualLayoutBuilder({
   const [history, setHistory] = useState(initialHistory)
   const [zoom, setZoom] = useState(100)
   const [fit, setFit] = useState(true)
+  const [guideBounds, setGuideBounds] = useState(null)
   const assetPath = '/api/books/' + book.id + '/assets/'
   useEffect(() => {
     const fontStyle = `@font-face{font-family:'Noto Sans Meetei Mayek';src:url('${new URL(mayek, location.origin).href}') format('woff2');unicode-range:U+AAE0-AAFF,U+ABC0-ABFF}
@@ -227,9 +233,16 @@ export default function VisualLayoutBuilder({
     if (!ready || !fit) return
     const instance = editor.current
     const viewport = instance.Canvas.getElement()
+    const extra = guidesVisible ? {
+      x: Math.max(...guides.map(({ left, right }) =>
+        Math.max(guideAnchor.left - left, right - guideAnchor.right))),
+      y: Math.max(...guides.map(({ top, bottom }) =>
+        Math.max(guideAnchor.top - top, bottom - guideAnchor.bottom))),
+    } : { x: 0, y: 0 }
+    const mmToPx = 96 / 25.4
     const resize = () => {
       instance.Canvas.fitViewport({
-        gap: 24,
+        gap: { x: 24 + extra.x * mmToPx, y: 24 + extra.y * mmToPx },
         zoom: (scale) => Math.max(10, Math.min(100, Math.floor(scale))),
       })
       setZoom(instance.Canvas.getZoom())
@@ -238,7 +251,34 @@ export default function VisualLayoutBuilder({
     observer.observe(viewport)
     resize()
     return () => observer.disconnect()
-  }, [ready, fit])
+  }, [ready, fit, guides, guideAnchor, guidesVisible])
+
+  useEffect(() => {
+    if (!ready || !guidesVisible) return
+    const { Canvas } = editor.current
+    const host = shell.current.parentElement
+    const measure = () => {
+      const frame = Canvas.getFrameEl()
+      if (!frame) return
+      const bounds = frame.getBoundingClientRect()
+      const area = host.getBoundingClientRect()
+      setGuideBounds({
+        left: bounds.left - area.left,
+        top: bounds.top - area.top,
+        width: bounds.width,
+        height: bounds.height,
+      })
+    }
+    const observer = new ResizeObserver(measure)
+    observer.observe(host)
+    editor.current.on('canvas:update canvas:frame:load:body', measure)
+    const instance = editor.current
+    measure()
+    return () => {
+      observer.disconnect()
+      instance.off('canvas:update canvas:frame:load:body', measure)
+    }
+  }, [ready, guidesVisible])
 
   function changeZoom(amount) {
     const percent = Math.max(10, Math.min(150, zoom + amount))
@@ -429,7 +469,12 @@ export default function VisualLayoutBuilder({
           </div>
         </aside>
         <div className="builder-workspace">
-          <div className="builder-canvas" ref={shell} />
+          <div className="builder-artboard">
+            <div className="builder-canvas" ref={shell} />
+            {guidesVisible && guideBounds && (
+              <PrintGuideOverlay guides={guides} anchor={guideAnchor} style={guideBounds} />
+            )}
+          </div>
           <footer className="builder-canvas-controls" aria-label="Canvas zoom">
             <button className="builder-icon" title="Zoom out" aria-label="Zoom out"
               disabled={!ready || zoom <= 10} onClick={() => changeZoom(-10)}>
@@ -440,6 +485,7 @@ export default function VisualLayoutBuilder({
               disabled={!ready || zoom >= 150} onClick={() => changeZoom(10)}>
               <Plus size={16} />
             </button>
+            <PrintGuideToggle visible={guidesVisible} onToggle={onToggleGuides} />
             <button className="builder-fit" aria-pressed={fit} disabled={!ready}
               onClick={() => setFit(true)}>
               <Maximize size={14} aria-hidden="true" /> Fit page
@@ -450,6 +496,7 @@ export default function VisualLayoutBuilder({
           <h2><SlidersHorizontal size={16} aria-hidden="true" /> Inspector</h2>
           <p className="builder-selection">{selection || 'Select an element on the page or in Layers to edit its styles.'}</p>
           <div ref={styles} hidden={!selection} />
+          {guidesVisible && <PrintGuideLegend guides={guides} />}
         </aside>
       </div>
     </div>
