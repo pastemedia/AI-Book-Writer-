@@ -1,3 +1,4 @@
+import { normalizeManuscriptStyles } from '../shared/manuscript-styles.js'
 import { randomUUID } from 'node:crypto'
 import { load } from 'cheerio'
 import mammoth from 'mammoth'
@@ -103,7 +104,48 @@ export function renderedNotes(html, id, ebook = false) {
   return root.html()
 }
 
+function wordStyleDefinition(style, base = 'Normal') {
+  const id = 'Manuscript' + style.id.replaceAll('-', '') + (base.startsWith('Heading') ? base : '')
+  const run = {
+    ...(style.size != null && { size: Math.round(style.size * 2) }),
+    ...(style.color && { color: style.color.slice(1) }),
+    ...(style.bold && { bold: true }),
+    ...(style.italic && { italics: true }),
+  }
+  if (style.kind === 'character')
+    return { id, name: style.name, basedOn: 'DefaultParagraphFont', run }
+  return {
+    id,
+    name: base.startsWith('Heading') ? style.name + ' (' + base.replace('Heading', 'Heading ') + ')' : style.name,
+    basedOn: base,
+    run,
+    paragraph: {
+      ...(style.align && { alignment: style.align === 'justify' ? 'both' : style.align }),
+      ...(style.spacing != null && { spacing: { after: Math.round(style.spacing * 20) } }),
+      ...(style.indent != null && { indent: { firstLine: Math.round(style.indent * 20) } }),
+    },
+  }
+}
+
 export async function exportWord(book) {
+  const named = normalizeManuscriptStyles(book.design?.manuscriptStyles)
+  const paragraphs = new Map(named.filter(({ kind }) => kind === 'paragraph')
+    .map((style) => [style.id, style]))
+  const characterStyles = named.filter(({ kind }) => kind === 'character')
+    .map((style) => wordStyleDefinition(style))
+  const characterIds = new Map(named.filter(({ kind }) => kind === 'character')
+    .map((style, i) => [style.id, characterStyles[i].id]))
+  const paragraphStyles = new Map([...paragraphs.values()].map((style) => {
+    const definition = wordStyleDefinition(style)
+    return [definition.id, definition]
+  }))
+  function paragraphStyle(node, base) {
+    const style = paragraphs.get(node?.attribs?.['data-paragraph-style'])
+    if (!style) return undefined
+    const definition = wordStyleDefinition(style, base)
+    paragraphStyles.set(definition.id, definition)
+    return definition.id
+  }
   const footnotes = {}
   let noteNumber = 0
   const children = []
@@ -131,8 +173,10 @@ export async function exportWord(book) {
         footnotes[id] = { children: [new Paragraph(node.attribs['data-footnote'])] }
         return [new FootnoteReferenceRun(id)]
       }
+      const namedStyle = node.name === 'span' && characterIds.get(node.attribs['data-character-style'])
       const nested = runs(node.children || [], {
         ...style,
+        ...(namedStyle && { style: namedStyle }),
         ...(node.name === 'strong' || node.name === 'b' ? { bold: true } : {}),
         ...(node.name === 'em' || node.name === 'i' ? { italics: true } : {}),
         ...(node.name === 's' ? { strike: true } : {}),
@@ -156,6 +200,7 @@ export async function exportWord(book) {
           const inline = item.children.filter((child) => !nested.includes(child))
           return [new Paragraph({
             children: runs(inline),
+            style: paragraphStyle(inline.find((child) => child.name === 'p')),
             ...(node.name === 'ol' ? { numbering: { reference: 'steps', level: 0, instance } }
               : { bullet: { level: 0 } }),
           }), ...blocks(nested)]
@@ -172,7 +217,10 @@ export async function exportWord(book) {
         return rows.length ? [new Table({ rows, width: { size: 100, type: WidthType.PERCENTAGE } })] : []
       }
       const heading = /^h[1-6]$/.test(node.name) ? HeadingLevel['HEADING_' + node.name[1]] : undefined
-      return [new Paragraph({ children: runs(node.name === 'img' ? [node] : content), heading })]
+      return [new Paragraph({
+        children: runs(node.name === 'img' ? [node] : content),
+        heading, style: paragraphStyle(node, heading),
+      })]
     })
   }
   let group = ''
@@ -185,5 +233,7 @@ export async function exportWord(book) {
     children.push(...blocks(load(latest(chapter).html, null, false).root().contents().toArray()))
   }
   return Packer.toBuffer(new Document({ title: book.meta.title, creator: book.meta.author,
-    footnotes, numbering, sections: [{ children }] }))
+    footnotes, numbering,
+    styles: { paragraphStyles: [...paragraphStyles.values()], characterStyles },
+    sections: [{ children }] }))
 }

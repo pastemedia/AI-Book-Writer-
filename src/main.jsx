@@ -1,3 +1,8 @@
+import ManuscriptStyles from './ManuscriptStyles.jsx'
+import { manuscriptStyleCss } from '../shared/manuscript-styles.js'
+import { applyParagraphStyle, manuscriptCharacterStyle, manuscriptParagraphStyle } from './manuscript-style-editor.js'
+import ThreadPreview from './ThreadPreview.jsx'
+import { maxFrameStoryLength, textThreads, threadTargets } from '../shared/text-threads.js'
 import { BookDesignSystem, DesignLauncher, DesignReview } from './DesignStudio.jsx'
 import { chapterGroup, chapterThemeCss } from '../shared/chapter-theme.js'
 import { readDraft, storeDraft, clearDraft } from './offline-drafts.js'
@@ -16,7 +21,7 @@ import {
   manuscriptBlocks,
   blockStyle,
 } from '../shared/design-blocks.js'
-import React, { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   BookOpen,
@@ -1603,6 +1608,8 @@ function Write({ book, id, userId, flushWriter, report, notify, refresh }) {
         TableKit,
         ...semanticNodes,
         semanticAttributes,
+        manuscriptParagraphStyle,
+        manuscriptCharacterStyle,
       ],
       content: '',
       editorProps: {
@@ -1774,6 +1781,7 @@ function Write({ book, id, userId, flushWriter, report, notify, refresh }) {
     )
     setFigures(true)
   }
+  const namedStyles = book.design.manuscriptStyles || []
   const activeMeta = book.chapters.find((ch) => ch.id === id)
   const revisionChanged =
     chapter &&
@@ -1840,6 +1848,24 @@ function Write({ book, id, userId, flushWriter, report, notify, refresh }) {
               <Button type="button" disabled={!chapter} onClick={() => {
                 setNote({ text: '', position: null })
               }}>Add footnote</Button>
+              {['paragraph', 'character'].map((kind) => {
+                const styles = namedStyles.filter((style) => style.kind === kind)
+                if (!styles.length) return null
+                return <select key={kind} aria-label={kind + ' style'} value="" disabled={!chapter || !editor}
+                  onChange={(event) => {
+                    const id = event.target.value
+                    if (kind === 'paragraph') applyParagraphStyle(editor, id === 'clear' ? null : id)
+                    else {
+                      const chain = editor.chain().focus()
+                      if (id === 'clear') chain.unsetMark('manuscriptCharacterStyle', { extendEmptyMarkRange: true }).run()
+                      else chain.setMark('manuscriptCharacterStyle', { id }).run()
+                    }
+                  }}>
+                  <option value="" disabled>{kind === 'paragraph' ? 'Paragraph style' : 'Character style'}</option>
+                  <option value="clear">Clear style</option>
+                  {styles.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+                </select>
+              })}
               <select
                 aria-label="Insert manuscript block"
                 disabled={!chapter || !editor}
@@ -1956,7 +1982,10 @@ function Write({ book, id, userId, flushWriter, report, notify, refresh }) {
               onSave={() => save(html, title)}
             />
           ) : (
-            <EditorContent editor={editor} />
+            <>
+              <style>{manuscriptStyleCss(namedStyles, '.manuscript')}</style>
+              <EditorContent editor={editor} />
+            </>
           )}
         </div>
         <div className="editor-footer">
@@ -2309,6 +2338,8 @@ function Design({ book, update, report, notify }) {
   const [layout, setLayout] = useState(null)
   const [index, setIndex] = useState(0)
   const [spread, setSpread] = useState(false)
+  const [editSpread, setEditSpread] = useState(false)
+  const [threadPreview, setThreadPreview] = useState({})
   const [panel, setPanel] = useState('front')
   const [selected, setSelected] = useState('')
   const [uploading, setUploading] = useState(false)
@@ -2323,7 +2354,6 @@ function Design({ book, update, report, notify }) {
   })
   const sequence = useRef(0)
   const drag = useRef(null)
-  const canvas = useRef(null)
   const endpoint = path(book)
   const page = layout?.pages[index]
   const pageKey = page?.key
@@ -2344,36 +2374,35 @@ function Design({ book, update, report, notify }) {
       : (editingMaster ? master : pageDesign)?.builder
   const compositionCss =
     mode === 'Cover' ? '' : (editingMaster ? master?.css : pageDesign.css) || ''
-  const inheritedScope = masterFor(
-    design.masters,
-    index,
-    page?.role,
-    pageKey?.endsWith(':opener:0'),
-  )
-  const inheritedLayers =
-    mode === 'Page composition'
-      ? design.masters?.[inheritedScope]?.layers || []
-      : []
-  const visibleMaster = editingMaster
-    ? master
-    : design.masters?.[inheritedScope]
-  const showDefaultFolio =
-    !visibleMaster?.hideFolio &&
-    ![visibleMaster?.builder, currentBuilder].some((builder) =>
-      builder?.html.includes('data-running="pageNumber"')) &&
-    ![...inheritedLayers, ...layerList].some(
-      (item) => item.kind === 'pageNumber',
-    )
-  const displayLayer = (item) => ({
+  const displayLayer = (item, pageIndex = index) => ({
     ...item,
-    text: runningText(
-      item,
-      book.meta.title,
-      page?.title || 'Section title',
-      index,
-    ),
+    text: runningText(item, book.meta.title, layout?.pages[pageIndex]?.title || 'Section title', pageIndex),
   })
   const layer = layerList.find((l) => l.id === selected)
+  const frames = useMemo(() => (layout?.pages || []).flatMap(({ key }, pageIndex) =>
+    (design.overrides[key]?.layers || []).filter(({ kind }) => kind === 'frame')
+      .map((frame, index) => ({
+        ...frame,
+        pageIndex,
+        label: `Page ${pageIndex + 1} · Frame ${index + 1}`,
+      }))),
+  [design.overrides, layout])
+  const { stories, invalid } = useMemo(() => textThreads(frames), [frames])
+  const threadedIds = useMemo(() => new Set(stories.flatMap(({ ids }) => ids)), [stories])
+  const threadFrame = mode === 'Page composition' && layer?.kind === 'frame'
+  const previousFrame = threadFrame && threadedIds.has(layer.id) &&
+    frames.find((frame) => frame.nextFrame === layer.id && !invalid.includes(frame.id))
+  const nextFrames = threadFrame ? threadTargets(frames, layer) : []
+  const nextFrame = threadFrame && nextFrames.find(({ id }) => id === layer.nextFrame)
+  const frameLabels = new Map(frames.filter((frame) => frame.pageIndex === index)
+    .map((frame, i) => [frame.id, `Text frame ${i + 1}`]))
+  const leftIndex = index % 2 ? index : index - 1
+  const spreadPages = [leftIndex, leftIndex + 1].filter((i) => i >= 0 && i < layout?.count)
+  function activatePage(pageIndex, id = '') {
+    setIndex(pageIndex)
+    setSelected(id)
+    if (pageIndex !== index) setDrawing(false)
+  }
   const orphaned = layout
     ? Object.keys(design.overrides).filter(
         (key) => !layout.pages.some((page) => page.key === key),
@@ -2407,7 +2436,7 @@ function Design({ book, update, report, notify }) {
       {guidesVisible && <PrintGuideLegend guides={guides} />}
     </div>
   )
-  function framedCanvas(children) {
+  function framedCanvas(children, pageGuides = guides) {
     return (
       <div className="print-guide-stage" style={guidesVisible && bleedGuide ? {
         paddingTop: `${bleed}mm`,
@@ -2417,15 +2446,15 @@ function Design({ book, update, report, notify }) {
       } : undefined}>
         <div className="print-artboard">
           {children}
-          {guidesVisible && <PrintGuideOverlay guides={guides} anchor={trim} />}
+          {guidesVisible && <PrintGuideOverlay guides={pageGuides} anchor={trim} />}
         </div>
       </div>
     )
   }
-  function positionOnAxis(value, extent, pixels, axis, max = 100) {
+  function positionOnAxis(value, extent, pixels, axis, max = 100, pageGuides = guides) {
     if (!snap) return Math.max(0, Math.min(max, value))
     const mm = axis === 'x' ? canvasWidth : canvasHeight
-    return snapToPrintGuide(value, extent, { mm, pixels }, guides, axis, max)
+    return snapToPrintGuide(value, extent, { mm, pixels }, pageGuides, axis, max)
   }
   async function refreshLayout() {
     const generation = ++sequence.current
@@ -2448,13 +2477,13 @@ function Design({ book, update, report, notify }) {
   function tweak(key, value) {
     setDesign((previous) => ({ ...previous, [key]: value }))
   }
-  function setPage(value) {
-    if (!pageKey) return
+  function setPage(value, key = pageKey) {
+    if (!key) return
     setDesign((prev) => ({
       ...prev,
       overrides: {
         ...prev.overrides,
-        [pageKey]: { ...prev.overrides[pageKey], ...value },
+        [key]: { ...prev.overrides[key], ...value },
       },
     }))
   }
@@ -2476,7 +2505,7 @@ function Design({ book, update, report, notify }) {
         id: crypto.randomUUID(),
         name,
         panel: layoutPanel,
-        layers: activeLayers.map((item) => ({ ...item })),
+        layers: activeLayers.map((item) => ({ ...item, nextFrame: undefined })),
         css: compositionCss,
         builder: currentBuilder,
       },
@@ -2528,6 +2557,19 @@ function Design({ book, update, report, notify }) {
         item.id === selected ? { ...item, ...changes } : item,
       ),
     )
+  }
+  function removeLayer() {
+    if (mode === 'Page composition') {
+      setDesign((previous) => ({
+        ...previous,
+        overrides: Object.fromEntries(Object.entries(previous.overrides).map(([key, value]) => [
+          key, { ...value, layers: (value.layers || [])
+            .filter((item) => key !== pageKey || item.id !== selected)
+            .map((item) => item.nextFrame === selected ? { ...item, nextFrame: undefined } : item) },
+        ])),
+      }))
+    } else setLayers(layerList.filter((item) => item.id !== selected))
+    setSelected('')
   }
   function makeLayer(kind, overrides = {}) {
     const spec = blocks[kind]
@@ -2693,11 +2735,13 @@ function Design({ book, update, report, notify }) {
       setUploading(false)
     }
   }
-  function begin(e, item) {
+  function begin(e, item, pageIndex = index, pageGuides = guides) {
     if (e.button !== 0) return
     e.currentTarget.setPointerCapture(e.pointerId)
-    const bounds = canvas.current.getBoundingClientRect()
+    const bounds = e.currentTarget.closest('.layer-canvas').getBoundingClientRect()
     drag.current = {
+      pageIndex,
+      pageGuides,
       id: item.id,
       x: e.clientX,
       y: e.clientY,
@@ -2707,26 +2751,28 @@ function Design({ book, update, report, notify }) {
       height: bounds.height,
       itemHeight: (100 * e.currentTarget.getBoundingClientRect().height) / bounds.height,
     }
-    setSelected(item.id)
+    activatePage(pageIndex, item.id)
   }
   function move(e) {
     if (!drag.current) return
-    const { id, x, y, left, top, width, height, itemHeight } = drag.current
-    setLayers(
-      layerList.map((item) =>
-        item.id === id
-          ? {
-              ...item,
-              x: Number(positionOnAxis(
-                left + ((e.clientX - x) * 100) / width, Number(item.width), width, 'x',
-              ).toFixed(2)),
-              y: Number(positionOnAxis(
-                top + ((e.clientY - y) * 100) / height, itemHeight, height, 'y',
-              ).toFixed(2)),
-            }
-          : item,
-      ),
+    const { id, x, y, left, top, width, height, itemHeight, pageIndex, pageGuides } = drag.current
+    const key = layout?.pages[pageIndex]?.key
+    const items = mode === 'Page composition' ? design.overrides[key]?.layers || [] : layerList
+    const next = items.map((item) =>
+      item.id === id
+        ? {
+            ...item,
+            x: Number(positionOnAxis(
+              left + ((e.clientX - x) * 100) / width, Number(item.width), width, 'x', 100, pageGuides,
+            ).toFixed(2)),
+            y: Number(positionOnAxis(
+              top + ((e.clientY - y) * 100) / height, itemHeight, height, 'y', 100, pageGuides,
+            ).toFixed(2)),
+          }
+        : item,
     )
+    if (mode === 'Page composition') setPage({ layers: next }, key)
+    else setLayers(next)
   }
   function reassign() {
     if (!overrideFrom || !pageKey) return
@@ -2756,6 +2802,49 @@ function Design({ book, update, report, notify }) {
       }}
     />
   )
+  function compositionCanvas(pageIndex) {
+    const sheet = layout.pages[pageIndex]
+    const active = pageIndex === index
+    const scope = masterFor(design.masters, pageIndex, sheet.role, sheet.key.endsWith(':opener:0'))
+    const visibleMaster = editingMaster ? master : design.masters?.[scope]
+    const override = design.overrides[sheet.key]
+    const ownLayers = editingMaster ? activeLayers : override?.layers || []
+    const inherited = editingMaster ? [] : visibleMaster?.layers || []
+    const defaultFolio = !visibleMaster?.hideFolio &&
+      ![visibleMaster?.builder, editingMaster ? null : override?.builder].some((builder) =>
+        builder?.html.includes('data-running="pageNumber"')) &&
+      ![...inherited, ...ownLayers].some((item) => item.kind === 'pageNumber')
+    const pageGuides = active ? guides : printGuides(book.design, canvasWidth, canvasHeight, {
+      bleed, verso: pageIndex % 2 === 1,
+    })
+    return framedCanvas(
+      <div className="layer-canvas"
+        onDragOver={active ? allowBlockDrop : undefined}
+        onDrop={active ? dropBlock : undefined}
+        style={{ width: book.design.width + 'mm', height: book.design.height + 'mm' }}>
+        {iframe(pageIndex)}
+        {active && frameTool}
+        {defaultFolio && <span className="canvas-folio">{pageIndex + 1}</span>}
+        {inherited.map((item) => (
+          <Layer key={'master-' + item.id} item={displayLayer(item, pageIndex)} book={book} inherited />
+        ))}
+        {ownLayers.map((item) => {
+          const flowed = !editingMaster && threadedIds.has(item.id) ? threadPreview[item.id] : undefined
+          const display = displayLayer(item, pageIndex)
+          return <Layer key={item.id}
+            item={flowed ? { ...display, text: flowed.text } : display}
+            overset={flowed?.overflow}
+            active={active && selected === item.id}
+            book={book}
+            begin={(event) => begin(event, item, pageIndex, pageGuides)}
+            move={move}
+            stop={() => { drag.current = null }}
+            select={() => activatePage(pageIndex, item.id)}
+          />
+        })}
+      </div>, pageGuides,
+    )
+  }
   async function saveBuilder(builder, name) {
     const nextDesign = { ...design }
     if (canCover) nextDesign.coverBuilders = { ...design.coverBuilders, [panel]: builder }
@@ -2842,6 +2931,9 @@ function Design({ book, update, report, notify }) {
   }
   return (
     <div className="stage design-stage">
+      {mode === 'Page composition' && stories.length > 0 &&
+        <ThreadPreview frames={frames} stories={stories} width={book.design.width}
+          height={book.design.height} onFit={setThreadPreview} />}
       <div className="stage-title">
         <div>
           <h1>Book layout</h1>
@@ -2902,6 +2994,12 @@ function Design({ book, update, report, notify }) {
             </button>
           ))}
         </div>
+        {mode === 'Page composition' && (
+          <Button icon={Maximize2} aria-pressed={editSpread}
+            onClick={() => setEditSpread(!editSpread)}>
+            {editSpread ? 'Single page' : 'Edit facing pages'}
+          </Button>
+        )}
         {mode !== 'Assets' && mode !== 'Cover' && (
           <div className="actions">
             <button
@@ -2997,7 +3095,6 @@ function Design({ book, update, report, notify }) {
                     className="layer-canvas cover-canvas"
                     onDragOver={allowBlockDrop}
                     onDrop={dropBlock}
-                    ref={canvas}
                     style={{
                       backgroundColor: design.designSystem?.paper,
                       width: canvasWidth + 'mm',
@@ -3060,46 +3157,21 @@ function Design({ book, update, report, notify }) {
                     </div>
                   </>
                 ) : (
-                  framedCanvas(
-                    <div
-                      className="layer-canvas"
-                      onDragOver={allowBlockDrop}
-                      onDrop={dropBlock}
-                      ref={canvas}
-                      style={{
-                        width: book.design.width + 'mm',
-                        height: book.design.height + 'mm',
-                      }}
-                    >
-                      {iframe(index)}
-                      {frameTool}
-                      {showDefaultFolio && (
-                        <span className="canvas-folio">{index + 1}</span>
-                      )}
-                      {inheritedLayers.map((item) => (
-                        <Layer
-                          key={'master-' + item.id}
-                          item={displayLayer(item)}
-                          book={book}
-                          inherited
-                        />
-                      ))}
-                      {activeLayers.map((item) => (
-                        <Layer
-                          key={item.id}
-                          item={displayLayer(item)}
-                          active={selected === item.id}
-                          book={book}
-                          begin={begin}
-                          move={move}
-                          stop={() => {
-                            drag.current = null
-                          }}
-                          select={setSelected}
-                        />
+                  mode === 'Page composition' && editSpread ? (
+                    <div className="preview-spread">
+                      {leftIndex < 0 && <div className="spread-blank" aria-hidden="true"
+                        style={{ width: book.design.width + 'mm' }} />}
+                      {spreadPages.map((pageIndex) => (
+                        <section key={layout.pages[pageIndex].key} className="editable-sheet">
+                          <button type="button" className="spread-page-select"
+                            aria-pressed={pageIndex === index} onClick={() => activatePage(pageIndex)}>
+                            Page {pageIndex + 1}
+                          </button>
+                          {compositionCanvas(pageIndex)}
+                        </section>
                       ))}
                     </div>
-                  )
+                  ) : compositionCanvas(index)
                 )}
               </>
             ) : (
@@ -3287,7 +3359,8 @@ function Design({ book, update, report, notify }) {
                         >
                           {item.asset
                             ? book.assets.find((a) => a.id === item.asset)?.name
-                            : item.text.slice(0, 35) ||
+                            : (mode === 'Page composition' && frameLabels.get(item.id)) ||
+                              item.text.slice(0, 35) ||
                               blocks[item.kind]?.label ||
                               'Text'}
                         </button>
@@ -3295,7 +3368,30 @@ function Design({ book, update, report, notify }) {
                     </div>
                     {layer && (
                       <>
-                        {!layer.asset &&
+                        {threadFrame && (
+                          <div className="thread-controls">
+                            {previousFrame && <Button onClick={() => activatePage(previousFrame.pageIndex, previousFrame.id)}>
+                              Previous frame · {previousFrame.label}
+                            </Button>}
+                            <label className="field">
+                              <span>Next text frame</span>
+                              <select value={layer.nextFrame || ''}
+                                onChange={(event) => updateLayer({ nextFrame: event.target.value })}>
+                                <option value="">End of story</option>
+                                {layer.nextFrame && !nextFrames.some(({ id }) => id === layer.nextFrame) &&
+                                  <option value={layer.nextFrame}>Unavailable frame</option>}
+                                {nextFrames.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+                              </select>
+                            </label>
+                            {nextFrame && <Button onClick={() => activatePage(nextFrame.pageIndex, nextFrame.id)}>
+                              Go to {nextFrame.label}
+                            </Button>}
+                            {!nextFrames.length && !layer.nextFrame && <p>Add an empty text frame to continue the story.</p>}
+                            {invalid.includes(layer.id) && <p role="status">Choose a valid next frame.</p>}
+                            {threadedIds.has(layer.id) && threadPreview[layer.id]?.overflow && <p role="status">Text overflows this frame.</p>}
+                          </div>
+                        )}
+                        {!previousFrame && !layer.asset &&
                           ![
                             'divider',
                             'bookTitle',
@@ -3303,10 +3399,11 @@ function Design({ book, update, report, notify }) {
                             'pageNumber',
                           ].includes(layer.kind) && (
                             <Field
-                              label="Text"
+                              label={threadFrame && layer.nextFrame ? 'Story text' : 'Text'}
                               aria-label="Element text"
                               area
-                              rows={2}
+                              rows={threadFrame ? 5 : 2}
+                              maxLength={threadFrame ? maxFrameStoryLength : 3000}
                               value={layer.text}
                               onChange={(value) => updateLayer({ text: value })}
                             />
@@ -3364,6 +3461,7 @@ function Design({ book, update, report, notify }) {
                             insertLayers([
                               {
                                 ...layer,
+                                nextFrame: undefined,
                                 id: globalThis.crypto.randomUUID(),
                                 y: Math.min(95, layer.y + 4),
                               },
@@ -3373,12 +3471,7 @@ function Design({ book, update, report, notify }) {
                           Duplicate
                         </Button>
                         <Button
-                          onClick={() => {
-                            setLayers(
-                              layerList.filter((item) => item.id !== selected),
-                            )
-                            setSelected('')
-                          }}
+                          onClick={removeLayer}
                         >
                           Remove layer
                         </Button>
@@ -3514,6 +3607,8 @@ function Design({ book, update, report, notify }) {
                   onChange={(value) => tweak('designSystem', value)} />
                 <ChapterTheme value={design.chapterTheme} onChange={(value) => tweak('chapterTheme', value)}
                   presets={design.chapterThemes || []} onPresets={(value) => tweak('chapterThemes', value)} />
+                <ManuscriptStyles styles={design.manuscriptStyles || []}
+                  onChange={(value) => tweak('manuscriptStyles', value)} />
                 <div className="form-grid">
                   {[
                     ['width', 'Trim width (mm)'],
@@ -3587,7 +3682,7 @@ function Design({ book, update, report, notify }) {
     </div>
   )
 }
-function Layer({ item, active, book, begin, move, stop, select, inherited }) {
+function Layer({ item, active, book, begin, move, stop, select, inherited, overset }) {
   const frame = useRef(null)
   const [overflow, setOverflow] = useState(false)
   useEffect(() => {
@@ -3623,7 +3718,8 @@ function Layer({ item, active, book, begin, move, stop, select, inherited }) {
       <div
         ref={frame}
         className={
-          'art-layer inherited-layer' + (overflow ? ' frame-overflow' : '')
+          'art-layer inherited-layer' + (item.kind === 'frame' ? ' art-text-frame' : '') +
+          (overflow ? ' frame-overflow' : '')
         }
         style={blockStyle(item)}
       >
@@ -3636,9 +3732,10 @@ function Layer({ item, active, book, begin, move, stop, select, inherited }) {
       className={
         'art-layer ' +
         (active ? 'active' : '') +
-        (overflow ? ' frame-overflow' : '')
+        (item.kind === 'frame' ? ' art-text-frame' : '') +
+        (overflow || overset ? ' frame-overflow' : '')
       }
-      title={overflow ? 'Text frame overflow' : undefined}
+      title={overflow || overset ? 'Text frame overflow' : undefined}
       aria-label={
         image?.name || item.text || blocks[item.kind]?.label || 'Text layer'
       }
@@ -3649,7 +3746,7 @@ function Layer({ item, active, book, begin, move, stop, select, inherited }) {
       onClick={() => select(item.id)}
       style={blockStyle(item)}
     >
-      {content}
+      {item.kind === 'frame' ? <span>{content}</span> : content}
     </button>
   )
 }

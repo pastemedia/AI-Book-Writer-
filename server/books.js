@@ -1,3 +1,5 @@
+import { manuscriptParagraphTags, manuscriptStyleId, normalizeManuscriptStyles } from '../shared/manuscript-styles.js'
+import { maxFrameStoryLength } from '../shared/text-threads.js'
 import { normalizeDesignSystem } from '../shared/design-system.js'
 import { accountId } from './account-context.js'
 import { coverPanels } from '../shared/visual-layout.js'
@@ -69,9 +71,20 @@ export function cleanHtml(html, layout = false, preserveClasses = layout) {
       th: ['colspan', 'rowspan', 'scope'],
       ol: ['start'],
       sup: ['data-footnote'],
+      ...(!layout && Object.fromEntries([
+        ...manuscriptParagraphTags.map((tag) => [tag, ['data-paragraph-style']]),
+        ['span', ['data-character-style']],
+      ])),
     },
     allowedSchemes: ['https', 'http', 'mailto'],
     transformTags: {
+      ...(!layout && Object.fromEntries([...manuscriptParagraphTags, 'span'].map((tag) => [
+        tag, (tagName, attribs) => {
+          const key = tagName === 'span' ? 'data-character-style' : 'data-paragraph-style'
+          if (!manuscriptStyleId.test(attribs[key])) delete attribs[key]
+          return { tagName, attribs }
+        },
+      ]))),
       img: (tagName, attributes) => {
         const { 'data-wrap': wrap, ...attribs } = attributes
         if (['left', 'right'].includes(wrap)) attribs['data-wrap'] = wrap
@@ -200,6 +213,8 @@ export function designSettings(input = {}, previous = defaults) {
     result.chapterThemes = input.chapterThemes.slice(0, 25)
       .filter((item) => string(item?.name, 80).trim() && item.theme)
       .map(({ name, theme }) => ({ name: string(name, 80).trim(), theme: chapterTheme(theme) }))
+  if (Array.isArray(input.manuscriptStyles))
+    result.manuscriptStyles = normalizeManuscriptStyles(input.manuscriptStyles)
   if (input.designSystem !== undefined)
     result.designSystem = input.designSystem === null ? null : normalizeDesignSystem(input.designSystem)
   if (input.css !== undefined) result.css = cleanCss(input.css)
@@ -212,7 +227,7 @@ export function designSettings(input = {}, previous = defaults) {
           key,
           {
             css: cleanCss(value?.css),
-            layers: layers(value?.layers),
+            layers: layers(value?.layers, true),
             builder: cleanBuilder(value?.builder),
           },
         ]),
@@ -266,7 +281,7 @@ export function designSettings(input = {}, previous = defaults) {
   if (input.wrap === null) result.wrap = null
   return result
 }
-export function layers(values) {
+export function layers(values, allowThreads = false) {
   return (Array.isArray(values) ? values : []).slice(0, 50).map((layer) => ({
     id: /^[a-f0-9-]{36}$/.test(layer.id) ? layer.id : id(),
     kind: Object.hasOwn(blocks, layer.kind)
@@ -280,7 +295,9 @@ export function layers(values) {
     align: ['left', 'center', 'right'].includes(layer.align)
       ? layer.align
       : undefined,
-    text: string(layer.text, 3000),
+    text: string(layer.text, allowThreads && layer.kind === 'frame' ? maxFrameStoryLength : 3000),
+    ...(allowThreads && layer.kind === 'frame' && /^[a-f0-9-]{36}$/.test(layer.nextFrame)
+      ? { nextFrame: layer.nextFrame } : {}),
     asset: /^[a-f0-9-]{36}$/.test(layer.asset) ? layer.asset : '',
     panel: ['front', 'spine', 'back'].includes(layer.panel)
       ? layer.panel

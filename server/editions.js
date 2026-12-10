@@ -1,3 +1,5 @@
+import { manuscriptStyleCss } from '../shared/manuscript-styles.js'
+import { fitTextThreads, textThreads } from '../shared/text-threads.js'
 import { designTokens } from '../shared/design-system.js'
 import { chapterGroup, chapterThemeCss } from '../shared/chapter-theme.js'
 import { exportWord, printNotes, renderedNotes } from './manuscript.js'
@@ -96,7 +98,8 @@ ${visualLayoutStyle(d.font, d.size, d.leading, d.designSystem)}
 function bookRenderCss(book, fontPrefix) {
   const styles = Object.entries(book.omega?.styles || {}).map(([key, css]) =>
     `@scope (.flow[data-omega-styles~="${key}"]) {${css}}`)
-  return bookCss(book.design, fontPrefix) + styles.join('\n')
+  return bookCss(book.design, fontPrefix) + styles.join('\n') +
+    manuscriptStyleCss(book.design.manuscriptStyles, '.flow')
 }
 function layerHtml(layer, urls) {
   const style = Object.entries(blockStyle(layer))
@@ -114,7 +117,7 @@ function layerHtml(layer, urls) {
       ? `<img src="${escape(urls[layer.asset])}" alt="${escape(urls.alt?.[layer.asset])}">`
       : ''
     : escape(layer.text)
-  return `<${tag} class="layer${layer.kind === 'frame' ? ' text-frame' : ''}" style="margin:0;${escape(style)}"${layer.kind === 'divider' ? ' role="separator"' : ''}>${inner}</${tag}>`
+  return `<${tag} class="layer${layer.kind === 'frame' ? ' text-frame' : ''}"${layer.threadFrame ? ` data-thread-frame="${escape(layer.id)}"` : ''} style="margin:0;${escape(style)}"${layer.kind === 'divider' ? ' role="separator"' : ''}>${inner}</${tag}>`
 }
 export const renderLayers = (layers, urls) =>
   layers.map((layer) => layerHtml(layer, urls)).join('')
@@ -159,7 +162,14 @@ function pageStyle(design, key) {
 function pageBody(page, index, book, urls, showLayers = true, showPageBuilder = true) {
   const override = book.design.overrides[page.key]
   const master = book.design.masters?.[page.master]
-  const pageLayers = [...(master?.layers || []), ...(override?.layers || [])]
+  const customLayers = (override?.layers || []).map((layer) => ({
+    ...layer,
+    ...(layer.kind === 'frame' && {
+      threadFrame: !page.frameText,
+      text: page.frameText?.[layer.id] ?? layer.text,
+    }),
+  }))
+  const pageLayers = [...(master?.layers || []), ...customLayers]
   const rendered = showLayers
     ? renderLayers(
         pageLayers.map((layer) => ({
@@ -330,7 +340,8 @@ function ebookCss(book, prefix) {
     figure{margin-inline:0}
     ${system ? `body{font-family:var(--book-body-font),${indicFamilies},serif;color:var(--book-ink);background:var(--book-paper)}
       :is(h1,h2,h3,h4){font-family:var(--book-heading-font),${indicFamilies},serif}` : ''}
-    ${chapterThemeCss(book.design.chapterTheme, '.chapter-heading')}`
+    ${chapterThemeCss(book.design.chapterTheme, '.chapter-heading')}
+    ${manuscriptStyleCss(book.design.manuscriptStyles)}`
 }
 export function ebookPreview(book, section, scale) {
   const index = book.chapters.findIndex((chapter) => chapter.id === section)
@@ -622,6 +633,23 @@ export async function paginate(book) {
           bookRenderCss(book) + masterCss(book.design) + overrideCss,
         ),
       )
+      const frames = result.pages.flatMap((sheet, index) =>
+        (book.design.overrides[sheet.key]?.layers || [])
+          .filter(({ kind }) => kind === 'frame')
+          .map((frame) => ({ ...frame, page: index + 1 })))
+      const { stories, invalid } = textThreads(frames)
+      for (const number of new Set(frames.filter(({ id }) => invalid.includes(id)).map(({ page }) => page))) {
+        result.problems.push(`Page ${number}: a text frame has an invalid link. Check its next frame in Page composition.`)
+      }
+      if (stories.length) {
+        await loadPrintFonts(page)
+        const fitted = await page.evaluate(fitTextThreads, { stories })
+        const text = new Map(fitted.map(([id, value]) => [id, value]))
+        for (const sheet of result.pages) {
+          sheet.frameText = Object.fromEntries((book.design.overrides[sheet.key]?.layers || [])
+            .filter(({ id }) => text.has(id)).map(({ id }) => [id, text.get(id)]))
+        }
+      }
       const clipped = await page.evaluate(async () => {
         await document.fonts.ready
         return [...document.querySelectorAll('.page')].map((sheet, index) => ({
@@ -984,7 +1012,8 @@ export async function exportBook(book, type) {
   zip.file(
     'manuscript/reader.css',
     indicFontCss('../fonts/') +
-      `body{font-family:Georgia,${indicFamilies},serif}`,
+      `body{font-family:Georgia,${indicFamilies},serif}` +
+      manuscriptStyleCss(book.design.manuscriptStyles),
   )
   const urls = getUrls(book, '../assets/')
   const track = (page, i) => {

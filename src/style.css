@@ -2024,3 +2024,57 @@ input.chapter-title {
   .builder-block-help { display: none; }
   .builder-block-filters .field { margin-block: 4px; min-width: 0; }
 }
+
+.spread-page-select {
+  display: block;
+  margin: 0 auto 8px;
+  padding: 5px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: white;
+  color: var(--ink);
+}
+.spread-page-select[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--soft);
+}
+.thread-measure {
+  position: fixed;
+  top: 0;
+  left: -100000px;
+  visibility: hidden;
+  pointer-events: none;
+}
+.art-layer.art-text-frame {
+  border: 0;
+  font-family: Georgia, 'Noto Sans Meetei Mayek', 'Noto Sans Bengali', serif;
+}
+button.art-text-frame {
+  display: flex;
+  align-items: flex-start;
+}
+.art-text-frame > span {
+  width: 100%;
+  min-width: 0;
+}
+.art-text-frame:is(:hover, .active, .frame-overflow) {
+  outline: 1px dashed #607e58;
+  outline-offset: -1px;
+}
+.art-text-frame.frame-overflow {
+  outline-color: #a02d26;
+}
+.thread-controls p {
+  margin: 0 0 8px;
+}
+
+.manuscript-style-settings > .actions,
+.manuscript-style-settings > .checks {
+  margin-block: 10px;
+}
+.manuscript-style-sample {
+  margin-block: 10px;
+  padding: 12px;
+  background: var(--soft);
+  overflow-wrap: anywhere;
+}
