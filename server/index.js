@@ -1,3 +1,5 @@
+import { masterScopes } from '../shared/master-pages.js'
+import { coverPanels } from '../shared/visual-layout.js'
 import { registerSkillWorkflows, skillCatalog, skillInstructions, skillRouting } from './mcp-skills.js'
 import { readWord, importWord } from './manuscript.js'
 import { asAccount } from './account-context.js'
@@ -233,7 +235,7 @@ function mcpServer() {
       { description, inputSchema, annotations: { readOnlyHint } },
       async (input) => {
         try {
-          const output = fn(input)
+          const output = await fn(input)
           return { content: [{ type: 'text', text: JSON.stringify(output) }] }
         } catch (error) {
           if (!error.status || error.status >= 500) console.error(error)
@@ -285,6 +287,54 @@ function mcpServer() {
     ({ bookId, chapterId }) => {
       const ch = findChapter(get(bookId), chapterId)
       return { id: ch.id, title: ch.title, role: ch.role, revision: latest(ch) }
+    },
+  )
+  tool(
+    'get_visual_artboard',
+    'Inspect the saved GrapesJS artwork and editable HTML/CSS for an interior page, cover panel, or master page. Load the relevant design skill first.',
+    {
+      bookId: uuid,
+      target: z.discriminatedUnion('kind', [
+        z.object({ kind: z.literal('page'), number: z.number().int().min(1).max(2000) }),
+        z.object({ kind: z.literal('cover'), panel: z.enum(coverPanels) }),
+        z.object({ kind: z.literal('master'), scope: z.enum(Object.keys(masterScopes)) }),
+      ]),
+    },
+    async ({ bookId, target }) => {
+      const book = get(bookId)
+      const design = book.design
+      let page, builder, layers
+      if (target.kind === 'page') {
+        const layout = await paginate(book)
+        page = layout.pages[target.number - 1]
+        need(page, 'Page unavailable.', 404)
+        const override = design.overrides[page.key]
+        builder = override?.builder
+        layers = override?.layers
+      } else if (target.kind === 'cover') {
+        builder = design.coverBuilders?.[target.panel]
+        layers = design.cover.filter((layer) => layer.panel === target.panel)
+      } else {
+        builder = design.masters?.[target.scope]?.builder
+        layers = design.masters?.[target.scope]?.layers
+      }
+      const cover = target.kind === 'cover'
+      const wrapConfirmed = cover && design.wrap?.revision === fingerprint(book)
+      return {
+        target,
+        ...(page && {
+          pageKey: page.key, sectionTitle: page.title, inheritedMaster: page.master || null,
+        }),
+        ...(target.kind === 'master' && {
+          enabled: Boolean(design.masters?.[target.scope] && design.masters[target.scope].enabled !== false),
+        }),
+        ...(cover && { wrapConfirmed }),
+        widthMm: cover ? (target.panel === 'spine' ? design.wrap?.spine || 15 : design.width)
+          : design.width - design.inside - design.outside,
+        heightMm: cover ? design.height : design.height - design.top - design.bottom,
+        artboard: builder ? { html: builder.html, css: builder.css } : null,
+        layers: layers || [],
+      }
     },
   )
   tool(
@@ -663,6 +713,8 @@ app.get('/api/books/:book/layout', async (req, res) => {
 app.get('/api/books/:book/pages/:index', async (req, res) => {
   const index = Number(req.params.index)
   need(Number.isInteger(index), 'Invalid page index.')
+  const { master } = req.query
+  need(master === undefined || (typeof master === 'string' && Object.hasOwn(masterScopes, master)), 'Unknown master page scope.')
   res.set(
     'Content-Security-Policy',
     "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'",
@@ -670,7 +722,7 @@ app.get('/api/books/:book/pages/:index', async (req, res) => {
   res
     .type('html')
     .send(
-      await preview(get(req.params.book), index, req.query.layers !== 'off'),
+      await preview(get(req.params.book), index, req.query.layers !== 'off', master),
     )
 })
 app.get('/api/books/:book/cover-preview/:panel', (req, res) => {

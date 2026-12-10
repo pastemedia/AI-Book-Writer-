@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  AlignLeft, ArrowLeft, Check, Columns2, FileText, Heading,
+  AlignLeft, ArrowLeft, Check, Columns2, Copy, FileText, Heading,
   Image, Layers, LayoutPanelTop, List, Maximize, Minus, Plus, Quote,
   Redo2, SeparatorHorizontal, SlidersHorizontal, Trash2, Undo2,
 } from 'lucide-react'
@@ -76,6 +76,7 @@ export default function VisualLayoutBuilder({
   current,
   artboardLabel,
   panel,
+  master,
   reusableLayouts,
   layoutLimitReached,
   guides,
@@ -88,6 +89,7 @@ export default function VisualLayoutBuilder({
   const shell = useRef(null)
   const layers = useRef(null)
   const styles = useRef(null)
+  const traits = useRef(null)
   const editor = useRef(null)
   const blockDrag = useRef(null)
   const dragged = useRef(false)
@@ -98,6 +100,8 @@ export default function VisualLayoutBuilder({
   const [templateImage, setTemplateImage] = useState('')
   const [layoutName, setLayoutName] = useState('')
   const [selection, setSelection] = useState('')
+  const [imageSelected, setImageSelected] = useState(false)
+  const [freePlacement, setFreePlacement] = useState(false)
   const [history, setHistory] = useState(initialHistory)
   const [zoom, setZoom] = useState(100)
   const [fit, setFit] = useState(true)
@@ -125,6 +129,7 @@ export default function VisualLayoutBuilder({
       noticeOnUnload: false,
       panels: { defaults: [] },
       layerManager: { appendTo: layers.current },
+      traitManager: { appendTo: traits.current },
       styleManager: {
         appendTo: styles.current,
         sectors: [
@@ -145,6 +150,11 @@ export default function VisualLayoutBuilder({
             name: 'Size and spacing',
             open: false,
             buildProps: ['width', 'height', 'padding', 'margin'],
+          },
+          {
+            name: 'Position',
+            open: false,
+            buildProps: ['position', 'left', 'top', 'z-index'],
           },
           {
             name: 'Background and border',
@@ -181,6 +191,15 @@ export default function VisualLayoutBuilder({
         })),
       },
     })
+    // Import through the component parser so GrapesJS remaps duplicate IDs and
+    // copies their styles without changing the rules for the original elements.
+    instance.Commands.add('tlb-clone', (editor) => {
+      const selected = editor.getSelected()
+      const parent = selected?.parent()
+      if (!parent || !selected.get('copyable')) return
+      const [copy] = parent.append(selected.toHTML(), { at: selected.index() + 1 })
+      if (copy) editor.select(copy)
+    })
     editor.current = instance
     const protect = () => prepareFrame(instance.Canvas.getDocument(), style)
     instance.on('canvas:frame:load:head', protect)
@@ -194,6 +213,7 @@ export default function VisualLayoutBuilder({
     const syncSelection = () => {
       const selected = instance.getSelected()
       setSelection(selected ? selected.getName() : '')
+      setImageSelected(Boolean(selected?.is('image')))
     }
     instance.on('update undo redo', syncHistory)
     instance.on('component:selected component:deselected', syncSelection)
@@ -310,17 +330,23 @@ export default function VisualLayoutBuilder({
         ((position.x - bounds.left) * frame.clientWidth) / bounds.width
       const canvasY =
         ((position.y - bounds.top) * frame.clientHeight) / bounds.height
-      const element = instance.Canvas.getDocument()?.elementFromPoint(
-        canvasX,
-        canvasY,
-      )
-      const siblings = wrapper.components().models
-      const target = siblings.find((item) => item.getEl()?.contains(element))
-      const at = target ? siblings.indexOf(target) + 1 : siblings.length
-      const column = target
-        ?.find('.layout-column')
-        .find((item) => item.getEl()?.contains(element))
-      items = column ? column.append(html) : wrapper.append(html, { at })
+      if (freePlacement) {
+        items = wrapper.append(html)
+        for (const item of items) item.addStyle({
+          position: 'absolute',
+          left: `${(100 * canvasX / frame.clientWidth).toFixed(2)}%`,
+          top: `${(100 * canvasY / frame.clientHeight).toFixed(2)}%`,
+        })
+      } else {
+        const element = instance.Canvas.getDocument()?.elementFromPoint(canvasX, canvasY)
+        const siblings = wrapper.components().models
+        const target = siblings.find((item) => item.getEl()?.contains(element))
+        const at = target ? siblings.indexOf(target) + 1 : siblings.length
+        const column = target
+          ?.find('.layout-column')
+          .find((item) => item.getEl()?.contains(element))
+        items = column ? column.append(html) : wrapper.append(html, { at })
+      }
     } else {
       items = instance.addComponents(html)
     }
@@ -420,6 +446,11 @@ export default function VisualLayoutBuilder({
             onClick={() => editor.current.UndoManager.redo()}>
             <Redo2 size={18} />
           </button>
+          <button className="builder-icon" aria-label="Duplicate selected" title="Duplicate selected"
+            disabled={!ready || saving || !selection}
+            onClick={() => editor.current.runCommand('tlb-clone')}>
+            <Copy size={17} />
+          </button>
           <button className="builder-icon" aria-label="Remove selected" title="Remove selected"
             disabled={!ready || saving || !selection}
             onClick={() => editor.current.getSelected()?.remove()}>
@@ -450,6 +481,17 @@ export default function VisualLayoutBuilder({
             <h2>Elements</h2>
             <p>Click to insert or drag onto the page.</p>
             <div className="builder-blocks">{blocks.map((block) => blockTile(...block))}</div>
+            {master && <>
+              <h2>Running content</h2>
+              <div className="builder-blocks">
+                {[
+                  ['bookTitle', 'Book title', Heading],
+                  ['sectionTitle', 'Section title', FileText],
+                  ['pageNumber', 'Page number', List],
+                ].map(([key, label, Icon]) => blockTile(key, label, Icon,
+                  `<p data-running="${key}">${label}</p>`))}
+              </div>
+            </>}
           </div>
           <div className="builder-library-panel" hidden={library !== 'Layouts'}>
             <h2>Starter layouts</h2>
@@ -537,6 +579,12 @@ export default function VisualLayoutBuilder({
               disabled={!ready || zoom >= 150} onClick={() => changeZoom(10)}>
               <Plus size={16} />
             </button>
+            <button type="button" className="builder-fit" aria-pressed={freePlacement} disabled={!ready || saving}
+              onClick={() => {
+                const next = !freePlacement
+                editor.current.setDragMode(next ? 'absolute' : '')
+                setFreePlacement(next)
+              }}>Free placement</button>
             <PrintGuideToggle visible={guidesVisible} onToggle={onToggleGuides} />
             <button className="builder-fit" aria-pressed={fit} disabled={!ready}
               onClick={() => setFit(true)}>
@@ -547,7 +595,27 @@ export default function VisualLayoutBuilder({
         <aside className="builder-sidebar builder-inspector" aria-label="Element inspector">
           <h2><SlidersHorizontal size={16} aria-hidden="true" /> Inspector</h2>
           <p className="builder-selection">{selection || 'Select an element on the page or in Layers to edit its styles.'}</p>
+          {imageSelected && book.assets.length > 0 && (
+            <label className="field">
+              <span>Replace selected image</span>
+              <select value="" disabled={saving} onChange={(event) => {
+                const image = book.assets.find(({ id }) => id === event.target.value)
+                const component = editor.current.getSelected()
+                if (image && component?.is('image')) {
+                  component.set('src', assetPath + image.id)
+                  component.addAttributes({ alt: image.alt })
+                }
+              }}>
+                <option value="">Choose a book image</option>
+                {book.assets.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+              </select>
+            </label>
+          )}
           <div ref={styles} hidden={!selection} />
+          <details className="builder-traits" hidden={!selection}>
+            <summary>Element attributes</summary>
+            <div ref={traits} />
+          </details>
           {guidesVisible && <PrintGuideLegend guides={guides} />}
         </aside>
       </div>

@@ -81,7 +81,7 @@ With MCP connected, ask ChatGPT to request a book proof and check its status. It
 
 ### GrapesJS Visual Layout Builder
 
-Open **Design → Page composition** or **Design → Cover**, then choose **Visual Layout Builder**. Add or drag blocks, insert images from the book's asset library, and edit styles using the inspector. Save the artboard to use the same layout in previews and HTML or PDF exports. Interior artboards sit within the print content area on the selected page. Place the artboard where its content has room alongside the manuscript and existing layers. Cover artboards are stored per panel and included in cover exports.
+Open **Design → Page composition**, **Master pages**, or **Cover**, then choose **Visual Layout Builder**. Add or drag blocks, insert images from the book's asset library, and edit styles using the inspector. Use **Free placement** for positioned elements and **Element attributes** to edit details such as image alternative text. Save the artboard to use the same layout in previews and HTML or PDF exports. Visual masters can include running book titles, section titles, and page numbers. Authorized MCP clients can inspect saved artboard source with `get_visual_artboard`. Interior artboards sit within the print content area on the selected page. Place the artboard where its content has room alongside the manuscript and existing layers. Cover artboards are stored per panel and included in cover exports.
 
 The app stores editable GrapesJS page data built from the same validated HTML and scoped CSS that it exports. GrapesJS Core is distributed under its BSD license. The license notice ships at `/licenses/grapesjs.txt`.
 

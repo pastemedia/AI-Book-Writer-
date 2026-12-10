@@ -61,7 +61,7 @@ export function cleanHtml(html, layout = false, preserveClasses = layout) {
       'col',
     ],
     allowedAttributes: {
-      '*': ['id', 'lang', 'dir', ...(preserveClasses ? ['class'] : [])],
+      '*': ['id', 'lang', 'dir', ...(preserveClasses ? ['class'] : []), ...(layout ? ['title', 'data-running'] : [])],
       a: layout ? ['title'] : ['href', 'title'],
       img: ['src', 'alt', 'title', 'width', 'height', 'data-wrap'],
       td: ['colspan', 'rowspan'],
@@ -225,6 +225,7 @@ export function designSettings(input = {}, previous = defaults) {
             key,
             {
               css: cleanCss(master.css),
+              builder: cleanBuilder(master.builder),
               layers: layers(master.layers),
               hideFolio: master.hideFolio === true,
               enabled: master.enabled !== false,

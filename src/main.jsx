@@ -2333,14 +2333,12 @@ function Design({ book, update, report, notify }) {
       : (editingMaster ? master : pageDesign)?.layers || []
   const layoutPanel = mode === 'Cover' ? panel : 'page'
   const savedLayouts = (design.savedLayouts || []).filter(
-    (item) => item.panel === layoutPanel && (!editingMaster || !item.builder),
+    (item) => item.panel === layoutPanel,
   )
   const currentBuilder =
     mode === 'Cover'
       ? design.coverBuilders?.[panel]
-      : editingMaster
-        ? undefined
-        : pageDesign.builder
+      : (editingMaster ? master : pageDesign)?.builder
   const compositionCss =
     mode === 'Cover' ? '' : (editingMaster ? master?.css : pageDesign.css) || ''
   const inheritedScope = masterFor(
@@ -2358,6 +2356,8 @@ function Design({ book, update, report, notify }) {
     : design.masters?.[inheritedScope]
   const showDefaultFolio =
     !visibleMaster?.hideFolio &&
+    ![visibleMaster?.builder, currentBuilder].some((builder) =>
+      builder?.html.includes('data-running="pageNumber"')) &&
     ![...inheritedLayers, ...layerList].some(
       (item) => item.kind === 'pageNumber',
     )
@@ -2501,6 +2501,7 @@ function Design({ book, update, report, notify }) {
           ...design.coverBuilders,
           [panel]: preset.builder,
         })
+      else if (editingMaster) setMaster({ builder: preset.builder })
       else setPage({ builder: preset.builder })
     }
     if (preset.layers.length)
@@ -2743,7 +2744,8 @@ function Design({ book, update, report, notify }) {
         i +
         '?revision=' +
         layout?.revision +
-        (editingLayer ? '&layers=off' : '')
+        (editingLayer ? '&layers=off' : '') +
+        (editingMaster ? '&master=' + encodeURIComponent(masterScope) : '')
       }
       style={{
         width: book.design.width + 'mm',
@@ -2752,18 +2754,16 @@ function Design({ book, update, report, notify }) {
     />
   )
   async function saveBuilder(builder, name) {
-    const nextDesign = canCover
-      ? {
-          ...design,
-          coverBuilders: { ...design.coverBuilders, [panel]: builder },
-        }
-      : {
-          ...design,
-          overrides: {
-            ...design.overrides,
-            [pageKey]: { ...pageDesign, builder },
-          },
-        }
+    const nextDesign = { ...design }
+    if (canCover) nextDesign.coverBuilders = { ...design.coverBuilders, [panel]: builder }
+    else if (editingMaster) nextDesign.masters = {
+      ...design.masters,
+      [masterScope]: { ...master, builder },
+    }
+    else nextDesign.overrides = {
+      ...design.overrides,
+      [pageKey]: { ...pageDesign, builder },
+    }
     if (name) {
       if (!builder.html.trim()) throw new Error('Add content before saving a layout.')
       if ((design.savedLayouts || []).length >= 50)
@@ -2781,9 +2781,6 @@ function Design({ book, update, report, notify }) {
     notify(name ? 'Artboard and layout saved' : 'Artboard saved')
   }
   if (builderOpen) {
-    const current = canCover
-      ? design.coverBuilders?.[panel]
-      : pageDesign.builder
     const width = canCover
       ? canvasWidth
       : design.width - design.inside - design.outside
@@ -2802,15 +2799,17 @@ function Design({ book, update, report, notify }) {
             book={{ ...book, design }}
             width={Math.max(1, width)}
             height={Math.max(1, height)}
-            current={current}
+            current={currentBuilder}
             panel={layoutPanel}
+            master={editingMaster}
             reusableLayouts={savedLayouts.filter((item) => item.builder && !item.layers.length && !item.css)}
             layoutLimitReached={(design.savedLayouts || []).length >= 50}
             guides={builderGuides}
             guideAnchor={canCover ? trim : builderGuides.find((guide) => guide.kind === 'content')}
             guidesVisible={guidesVisible}
             onToggleGuides={toggleGuides}
-            artboardLabel={canCover ? `Cover · ${panel}` : `Print page ${index + 1}`}
+            artboardLabel={canCover ? `Cover · ${panel}`
+              : editingMaster ? `Master · ${masterScopes[masterScope]}` : `Print page ${index + 1}`}
             onSave={saveBuilder}
             onClose={() => setBuilderOpen(false)}
           />
@@ -2828,10 +2827,10 @@ function Design({ book, update, report, notify }) {
           </p>
         </div>
         <div className="actions">
-          {(canCover || mode === 'Page composition') && (
+          {editingLayer && (
             <Button
               icon={LayoutTemplate}
-              disabled={saving || (!canCover && !pageKey)}
+              disabled={saving || (!canCover && !editingMaster && !pageKey)}
               onClick={() => setBuilderOpen(true)}
             >
               Visual Layout Builder

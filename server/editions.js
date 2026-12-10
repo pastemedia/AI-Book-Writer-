@@ -14,6 +14,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { chromium } from 'playwright-core'
 import JSZip from 'jszip'
+import postcss from 'postcss'
 import { load } from 'cheerio'
 import { asset, escape, folder, latest, need } from './books.js'
 
@@ -86,7 +87,7 @@ ${chapterThemeCss(d.chapterTheme, '.flow .chapter-heading')}
 .flow a[role="doc-noteref"],.print-footnotes a{color:inherit;text-decoration:none}
 ${d.css}
 ${visualLayoutStyle(d.font, d.size, d.leading)}
-.page>.visual-layout{position:absolute;top:${d.top}mm;right:${d.outside}mm;bottom:${d.bottom}mm;left:${d.inside}mm;overflow:hidden}
+.page>.visual-layout{position:absolute;top:${d.top}mm;right:${d.outside}mm;bottom:${d.bottom}mm;left:${d.inside}mm;overflow:hidden;isolation:isolate}
 .page.verso>.visual-layout{right:${d.inside}mm;left:${d.outside}mm}`
 }
 function bookRenderCss(book, fontPrefix) {
@@ -118,25 +119,41 @@ function masterCss(design) {
   return Object.keys(masterScopes)
     .map((key) => {
       const css = design.masters?.[key]?.css
-      return css ? `@scope ([data-master="${key}"]) {${css}}` : ''
+      return (css ? `@scope ([data-master="${key}"]) {${css}}` : '') +
+        visualCss(design.masters?.[key]?.builder, 'master-' + key)
     })
     .join('')
 }
-function visualMarkup(builder, key, urls) {
-  return builder?.html
-    ? `<section class="visual-layout" data-visual-layout="${escape(key)}">${resolveAssets(builder.html, urls)}</section>`
-    : ''
+function visualMarkup(builder, key, urls, running) {
+  if (!builder?.html) return ''
+  let html = builder.html
+  if (running && html.includes('data-running=')) {
+    const content = load(html, null, false)
+    content('[data-running]').each((_, node) => {
+      const block = content(node)
+      const kind = block.attr('data-running')
+      if (['bookTitle', 'sectionTitle', 'pageNumber'].includes(kind))
+        block.text(runningText({ kind }, running.book, running.section, running.index))
+    })
+    html = content.html()
+  }
+  return `<section class="visual-layout" data-visual-layout="${escape(key)}">${resolveAssets(html, urls)}</section>`
 }
 function visualCss(builder, key) {
-  return builder?.css
-    ? `@scope ([data-visual-layout="${escape(key)}"]) {${builder.css}}`
-    : ''
+  if (!builder?.css) return ''
+  const css = postcss.parse(builder.css)
+  // GrapesJS edits an iframe body; the print renderer mounts that artboard in a section.
+  css.walkRules((rule) => {
+    rule.selectors = rule.selectors.map((selector) =>
+      selector.replace(/^(?:html\s+body|html|body|:root)(?=$|[\s.#:[>+~])/i, ':scope'))
+  })
+  return `@scope ([data-visual-layout="${escape(key)}"]) {${css.toString()}}`
 }
 function pageStyle(design, key) {
   const override = design.overrides[key]
   return scopeCss(override?.css, key) + visualCss(override?.builder, key)
 }
-function pageBody(page, index, book, urls, showLayers = true) {
+function pageBody(page, index, book, urls, showLayers = true, showPageBuilder = true) {
   const override = book.design.overrides[page.key]
   const master = book.design.masters?.[page.master]
   const pageLayers = [...(master?.layers || []), ...(override?.layers || [])]
@@ -152,15 +169,20 @@ function pageBody(page, index, book, urls, showLayers = true) {
   const folio =
     !showLayers || page.kind === 'fixed' ||
     master?.hideFolio ||
-    pageLayers.some((layer) => layer.kind === 'pageNumber')
+    pageLayers.some((layer) => layer.kind === 'pageNumber') ||
+    [master?.builder, override?.builder].some((builder) =>
+      builder?.html.includes('data-running="pageNumber"'))
       ? ''
       : `<span class="folio">${index + 1}</span>`
   const styleKeys = page.styleKeys?.length ? ` data-omega-styles="${page.styleKeys.join(' ')}"` : ''
   const fixed = page.kind === 'fixed' ? ' fixed-page' : ''
   const notes = page.footnotes
     ? `<aside class="print-footnotes" aria-label="Footnotes">${page.footnotes}</aside>` : ''
+  const running = { book: book.meta.title, section: page.title, index }
+  const visualMaster = visualMarkup(master?.builder, 'master-' + page.master, urls, running)
+  const visualPage = showPageBuilder ? visualMarkup(override?.builder, page.key, urls, running) : ''
   const flowHeight = notes ? ` style="height:calc(100% - ${page.footnoteSpace}px)"` : ''
-  return `<main class="page ${index % 2 ? 'verso' : 'recto'}${fixed}" id="page-${page.key}" data-role="${page.role}" data-master="${page.master}"><div class="flow"${styleKeys}${flowHeight}>${resolveAssets(page.html, urls)}</div>${notes}${visualMarkup(override?.builder, page.key, urls)}${rendered}${folio}</main>`
+  return `<main class="page ${index % 2 ? 'verso' : 'recto'}${fixed}" id="page-${page.key}" data-role="${page.role}" data-master="${page.master}"><div class="flow"${styleKeys}${flowHeight}>${resolveAssets(page.html, urls)}</div>${notes}${visualMaster}${visualPage}${rendered}${folio}</main>`
 }
 function scopeCss(src, key) {
   // The scope keeps page rules confined to their matching artboard.
@@ -580,7 +602,7 @@ export async function paginate(book) {
           item.builder || item.layers?.some((layer) => layer.kind === 'frame'),
       ) ||
       Object.values(masters).some((item) =>
-        item.layers?.some((layer) => layer.kind === 'frame'),
+        item.builder || item.layers?.some((layer) => layer.kind === 'frame'),
       )
     ) {
       const markup = result.pages
@@ -640,21 +662,22 @@ export async function paginate(book) {
     throw error
   }
 }
-export async function preview(book, index, showLayers = true) {
+export async function preview(book, index, showLayers = true, masterScope) {
   const layout = await paginate(book)
   const source = layout.pages[index]
   need(source, 'Page unavailable.', 404)
   const page = {
     ...source,
+    ...(masterScope && { master: masterScope }),
     html: source.html.replace(/(<a\b[^>]*?)\s+href="[^"]*"/gi, '$1'),
   }
   return document(
     book,
     book.meta.title,
-    pageBody(page, index, book, getUrls(book, 'data'), showLayers),
+    pageBody(page, index, book, getUrls(book, 'data'), showLayers, !masterScope),
     bookRenderCss(book) +
       masterCss(book.design) +
-      pageStyle(book.design, page.key),
+      (masterScope ? '' : pageStyle(book.design, page.key)),
   )
 }
 async function renderPdf(html) {
@@ -825,7 +848,7 @@ function coverArt(book, wrap, urls, fontPrefix = null) {
         book.design.size,
         book.design.leading,
       ) +
-      '.panel>.visual-layout{position:absolute;inset:0;overflow:hidden}' +
+      '.panel>.visual-layout{position:absolute;inset:0;overflow:hidden;isolation:isolate}' +
       coverPanels
         .map((panel) => visualCss(book.design.coverBuilders?.[panel], panel))
         .join(''),

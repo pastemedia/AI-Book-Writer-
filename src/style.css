@@ -1787,3 +1787,15 @@ input.chapter-title {
   color: var(--accent);
   cursor: pointer;
 }
+
+.builder-canvas-controls { flex-wrap: wrap; }
+.builder-traits {
+  margin-top: 12px;
+  font-size: 12px;
+}
+.builder-traits summary { cursor: pointer; }
+.builder-traits > div { margin-top: 7px; }
+@media (max-width: 480px) {
+  .builder-workspace { grid-template-rows: minmax(0, 1fr) auto; }
+  .builder-canvas-controls { padding-block: 4px; gap: 3px; }
+}
