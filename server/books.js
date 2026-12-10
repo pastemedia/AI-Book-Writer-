@@ -7,7 +7,7 @@ import { masterScopes } from '../shared/master-pages.js'
 import { bookTemplates } from '../shared/book-templates.js'
 import { blocks } from '../shared/design-blocks.js'
 import { DatabaseSync } from 'node:sqlite'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import sanitize from 'sanitize-html'
@@ -525,10 +525,19 @@ export function propose(book, input) {
   book.proposals.push(proposal)
   return proposal
 }
+export const designRevision = (design) => createHash('sha256').update(JSON.stringify(design)).digest('hex')
+
+export function applyDesignPatch(book, { baseRevision, changes }) {
+  need(designRevision(book.design) === baseRevision,
+    'The saved design changed. Reload the saved design before trying again.', 409)
+  book.design = designSettings(changes, book.design)
+}
+
 export function safeBook(book) {
   const { omega, ...view } = book
   return {
     ...view,
+    designRevision: designRevision(book.design),
     ...(omega ? { omega: { layoutMode: omega.layoutMode, warnings: omega.warnings } } : {}),
     chapters: chapters(book),
     proposals: book.proposals.map(({ html, ...proposal }) => proposal),
@@ -568,8 +577,10 @@ export function omegaArchive(bookId) {
 }
 export function asset(bookId, assetId) {
   const row = db
-    .prepare('SELECT mime,bytes FROM assets WHERE book=? AND id=?')
-    .get(bookId, assetId)
+    .prepare(`SELECT assets.mime, assets.bytes FROM assets
+      JOIN books ON books.id = assets.book
+      WHERE assets.book = ? AND assets.id = ? AND books.owner = ?`)
+    .get(bookId, assetId, accountId())
   need(row, 'Asset not found.', 404)
   return { mime: row.mime, bytes: Buffer.from(row.bytes) }
 }

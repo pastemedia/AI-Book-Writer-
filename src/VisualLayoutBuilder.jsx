@@ -75,6 +75,7 @@ export default function VisualLayoutBuilder({
   onSave,
   approval = false,
   onClose,
+  onDirtyChange,
 }) {
   const shell = useRef(null)
   const layers = useRef(null)
@@ -100,6 +101,7 @@ export default function VisualLayoutBuilder({
   const [imageSelected, setImageSelected] = useState(false)
   const [freePlacement, setFreePlacement] = useState(false)
   const [history, setHistory] = useState(initialHistory)
+  useEffect(() => { onDirtyChange?.(history.dirty) }, [history.dirty, onDirtyChange])
   const [zoom, setZoom] = useState(100)
   const [fit, setFit] = useState(true)
   const [guideBounds, setGuideBounds] = useState(null)

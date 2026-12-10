@@ -978,12 +978,50 @@ async function coverImage(book, body, css, selector = '.cover') {
     await page.close()
   }
 }
+async function prepareWordImages(book, images) {
+  return tab(async (page) => {
+    await page.setContent(document(book, 'Word images', ''))
+    const prepared = new Map()
+    for (const info of images) {
+      const original = asset(book.id, info.id)
+      const source = 'data:' + original.mime + ';base64,' + original.bytes.toString('base64')
+      const decoded = await page.evaluate(async ({ source, convert }) => {
+        const image = new Image()
+        image.src = source
+        try { await image.decode() } catch { return null }
+        const { naturalWidth: width, naturalHeight: height } = image
+        if (!width || !height) return null
+        if (!convert) return { width, height }
+        const scale = Math.min(1, 2400 / Math.max(width, height))
+        const canvas = document.createElement('canvas')
+        canvas.width = Math.max(1, Math.round(width * scale))
+        canvas.height = Math.max(1, Math.round(height * scale))
+        canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height)
+        return { width, height, png: canvas.toDataURL('image/png').split(',')[1] }
+      }, { source, convert: original.mime === 'image/webp' })
+      need(decoded, 'Unable to include “' + info.name + '” in Word export. Replace the image and try again.')
+      const scale = Math.min(240 / decoded.width, 160 / decoded.height)
+      prepared.set('/asset/' + info.id, {
+        name: info.name,
+        alt: info.alt,
+        data: decoded.png ? Buffer.from(decoded.png, 'base64') : original.bytes,
+        type: original.mime === 'image/jpeg' ? 'jpg' : 'png',
+        transformation: {
+          width: Math.max(1, Math.round(decoded.width * scale)),
+          height: Math.max(1, Math.round(decoded.height * scale)),
+        },
+      })
+    }
+    return prepared
+  })
+}
+
 export async function exportBook(book, type) {
   const name = safeTitle(book)
   if (type === 'docx') return {
     name: name + '.docx',
     mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-    bytes: await exportWord(book),
+    bytes: await exportWord(book, (images) => prepareWordImages(book, images)),
   }
   if (type === 'epub')
     return {

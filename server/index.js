@@ -43,12 +43,12 @@ import { z } from 'zod'
 import {
   addAsset,
   all,
+  applyDesignPatch,
   asset,
   change,
   chapter,
   chapters,
   create,
-  designSettings,
   findChapter,
   get,
   latest,
@@ -741,15 +741,15 @@ app.post('/api/books/:book/artboard-source', (req, res) => {
   need(source.success, 'Provide artboard HTML and CSS within the editor’s size limits.')
   res.json(prepareArtboardSource(source.data))
 })
-app.patch('/api/books/:book/design', (req, res) =>
-  res.json(
-    safeBook(
-      change(req.params.book, (book) => {
-        book.design = designSettings(req.body, book.design)
-      }).book,
-    ),
-  ),
-)
+const designPatch = z.object({
+  baseRevision: z.string().regex(/^[0-9a-f]{64}$/),
+  changes: z.record(z.string(), z.unknown()),
+})
+app.patch('/api/books/:book/design', (req, res) => {
+  const input = designPatch.safeParse(req.body)
+  need(input.success, 'Reload the saved design and send its revision with the changed fields.', 400)
+  res.json(safeBook(change(req.params.book, (book) => applyDesignPatch(book, input.data)).book))
+})
 app.post('/api/books/:book/wrap', async (req, res) => {
   const book = get(req.params.book)
   const layout = await paginate(book)

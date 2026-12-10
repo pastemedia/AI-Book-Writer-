@@ -204,28 +204,49 @@ function Button({ icon: Icon, children, kind = '', ...props }) {
   )
 }
 function Modal({ title, close, children, locked = false }) {
+  const dialog = useRef(null)
+  useEffect(() => {
+    const node = dialog.current
+    const opener = document.activeElement
+    node.showModal()
+    return () => {
+      node.close()
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus()
+    }
+  }, [])
   return (
-    <div
-      className="overlay"
-      onMouseDown={(e) => {
-        if (!locked && e.target === e.currentTarget) close()
+    <dialog ref={dialog} className="modal" aria-label={title}
+      onKeyDown={(event) => {
+        if (event.key !== 'Tab' || event.defaultPrevented) return
+        const stops = [...event.currentTarget.querySelectorAll(
+          'button, input, select, textarea, a[href], iframe, [tabindex], [contenteditable="true"]',
+        )].filter((node) => node.tabIndex >= 0 && !node.matches(':disabled') &&
+          node.getClientRects().length && getComputedStyle(node).visibility === 'visible')
+        const edge = event.shiftKey ? stops.at(0) : stops.at(-1)
+        if (edge && document.activeElement === edge) {
+          event.preventDefault()
+          const next = event.shiftKey ? stops.at(-1) : stops.at(0)
+          next.focus()
+        }
       }}
-    >
-      <section
-        className="modal"
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-      >
-        <header>
-          <h2>{title}</h2>
-          <button className="icon" aria-label="Close" onClick={close} disabled={locked}>
-            <X size={19} />
-          </button>
-        </header>
-        {children}
-      </section>
-    </div>
+      onCancel={(event) => {
+        event.preventDefault()
+        if (!locked) close()
+      }}
+      onMouseDown={(event) => {
+        if (locked || event.target !== event.currentTarget) return
+        const bounds = event.currentTarget.getBoundingClientRect()
+        if (event.clientX < bounds.left || event.clientX > bounds.right ||
+            event.clientY < bounds.top || event.clientY > bounds.bottom) close()
+      }}>
+      <header>
+        <h2>{title}</h2>
+        <button className="icon" type="button" aria-label="Close" onClick={close} disabled={locked}>
+          <X size={19} />
+        </button>
+      </header>
+      {children}
+    </dialog>
   )
 }
 
@@ -344,6 +365,7 @@ function App() {
   const [sidebar, setSidebar] = useState(true)
   const file = useRef(null)
   const flushWriter = useRef(null)
+  const leaveDesign = useRef(null)
   const report = (err) => setError(err.message)
   const notify = (message) => {
     setError('')
@@ -434,7 +456,8 @@ function App() {
       report(err)
     }
   }
-  async function navigate(action) {
+  async function navigate(action, leavesView = true) {
+    if (leavesView && leaveDesign.current && !leaveDesign.current()) return
     if (flushWriter.current && !(await flushWriter.current())) return
     action()
   }
@@ -483,7 +506,7 @@ function App() {
                 navigate(() => {
                   setModal('review')
                   refresh().catch(report)
-                })
+                }, false)
               }
             >
               AI review{' '}
@@ -493,7 +516,7 @@ function App() {
           <Button icon={Settings2} onClick={() => setModal('connection')}>
             MCP connection
           </Button>
-          <Button onClick={() => navigate(() => setModal('account'))}>
+          <Button onClick={() => navigate(() => setModal('account'), false)}>
             {user.name}
           </Button>
         </div>
@@ -639,7 +662,7 @@ function App() {
               {tools.map(([name, Icon]) => (
                 <button
                   key={name}
-                  onClick={() => navigate(() => setTab(name))}
+                  onClick={() => { if (name !== tab) void navigate(() => setTab(name)) }}
                   className={tab === name ? 'active' : ''}
                 >
                   <Icon size={16} />
@@ -696,6 +719,7 @@ function App() {
                 <Design
                   key={book.id}
                   book={book}
+                  leaveDesign={leaveDesign}
                   update={update}
                   report={report}
                   notify={notify}
@@ -745,7 +769,10 @@ function App() {
             setSession({ ...session, user: next })
             notify('Profile saved')
           }}
-          onSignOut={async () => updateSession(await api('/session', 'DELETE'))}
+          onSignOut={async () => {
+            if (leaveDesign.current && !leaveDesign.current()) return
+            updateSession(await api('/session', 'DELETE'))
+          }}
           notify={notify}
         />
       )}
@@ -2322,7 +2349,7 @@ function ChapterTheme({ value, onChange, presets, onPresets }) {
   )
 }
 
-function Design({ book, update, report, notify }) {
+function Design({ book, leaveDesign, update, report, notify }) {
   const [reviewOpen, setReviewOpen] = useState(false)
   const [launcherOpen, setLauncherOpen] = useState(false)
   const [builderOpen, setBuilderOpen] = useState(false)
@@ -2330,6 +2357,38 @@ function Design({ book, update, report, notify }) {
   const [snap, setSnap] = useState(false)
   const [mode, setMode] = useState('Interior')
   const [design, setDesign] = useState(book.design)
+  const [baseline, setBaseline] = useState(() => ({ design: book.design, revision: book.designRevision }))
+  const [builderDirty, setBuilderDirty] = useState(false)
+  const [designConflict, setDesignConflict] = useState(false)
+  const [wrap, setWrap] = useState({
+    spine: book.design.wrap?.spine || '',
+    bleed: book.design.wrap?.bleed ?? 0,
+  })
+  const wrapDirty = Number(wrap.spine) !== (baseline.design.wrap?.spine ?? 0) ||
+    Number(wrap.bleed) !== (baseline.design.wrap?.bleed ?? 0)
+  const dirty = useMemo(() => JSON.stringify(design) !== JSON.stringify(baseline.design), [design, baseline])
+  useEffect(() => {
+    const hasDraft = dirty || builderDirty || wrapDirty
+    leaveDesign.current = () => !hasDraft || window.confirm('Discard unsaved design changes?')
+    const warn = (event) => {
+      if (hasDraft) {
+        event.preventDefault()
+        event.returnValue = ''
+      }
+    }
+    if (hasDraft) window.addEventListener('beforeunload', warn)
+    return () => {
+      leaveDesign.current = null
+      window.removeEventListener('beforeunload', warn)
+    }
+  }, [dirty, builderDirty, wrapDirty, leaveDesign])
+  useEffect(() => {
+    if (!dirty && !builderOpen && book.designRevision !== baseline.revision) {
+      setBaseline({ design: book.design, revision: book.designRevision })
+      setDesign(book.design)
+      if (!wrapDirty) setWrap({ spine: book.design.wrap?.spine || '', bleed: book.design.wrap?.bleed ?? 0 })
+    }
+  }, [book.design, book.designRevision, baseline.revision, dirty, builderOpen, wrapDirty])
   const [drawing, setDrawing] = useState(false)
   const [frameRect, setFrameRect] = useState(null)
   const frameStart = useRef(null)
@@ -2348,10 +2407,6 @@ function Design({ book, update, report, notify }) {
   const [credit, setCredit] = useState('')
   const [file, setFile] = useState(null)
   const [overrideFrom, setOverrideFrom] = useState('')
-  const [wrap, setWrap] = useState({
-    spine: book.design.wrap?.spine || '',
-    bleed: book.design.wrap?.bleed ?? 0,
-  })
   const sequence = useRef(0)
   const drag = useRef(null)
   const endpoint = path(book)
@@ -2690,13 +2745,51 @@ function Design({ book, update, report, notify }) {
     if (event.dataTransfer.types.includes('application/x-book-block'))
       event.preventDefault()
   }
+  function useSavedDesign(saved, submitted) {
+    setDesign((current) => {
+      if (!submitted || current === submitted) return saved.design
+      const newerEdits = Object.entries(current).filter(([key, value]) => value !== submitted[key])
+      return { ...saved.design, ...Object.fromEntries(newerEdits) }
+    })
+    setBaseline({ design: saved.design, revision: saved.designRevision })
+    setDesignConflict(false)
+    update(saved)
+  }
+  async function saveDesign(next) {
+    const changes = Object.fromEntries(Object.entries(next).filter(([key, value]) =>
+      JSON.stringify(value) !== JSON.stringify(baseline.design[key])))
+    try {
+      return await api(endpoint + '/design', 'PATCH', { baseRevision: baseline.revision, changes })
+    } catch (error) {
+      if (error.status === 409) setDesignConflict(true)
+      throw error
+    }
+  }
+  async function reloadSavedDesign() {
+    if (!window.confirm('Discard unsaved changes and reload the saved design?')) return
+    try {
+      const saved = await api(endpoint)
+      useSavedDesign(saved)
+      setWrap({ spine: saved.design.wrap?.spine || '', bleed: saved.design.wrap?.bleed ?? 0 })
+      setBuilderOpen(false)
+      setBuilderDirty(false)
+      await refreshLayout()
+    } catch (error) {
+      report(error)
+    }
+  }
+  const designConflictNotice = designConflict && (
+    <div className="notice" role="status">
+      A newer design was saved. Your draft is still open.{' '}
+      <button type="button" onClick={reloadSavedDesign}>Reload saved design</button>
+    </div>
+  )
   async function commit() {
     if (saving) return
     setSaving(true)
     try {
-      const next = await api(endpoint + '/design', 'PATCH', design)
-      setDesign(next.design)
-      update(next)
+      const next = await saveDesign(design)
+      useSavedDesign(next, design)
       await refreshLayout()
       notify('Design saved')
     } catch (err) {
@@ -2865,28 +2958,18 @@ function Design({ book, update, report, notify }) {
         { id: crypto.randomUUID(), name, panel: layoutPanel, layers: [], css: '', builder },
       ]
     }
-    const saved = await api(endpoint + '/design', 'PATCH', nextDesign)
-    setDesign(saved.design)
-    update(saved)
+    const saved = await saveDesign(nextDesign)
+    useSavedDesign(saved)
     setBuilderOpen(false)
+    setBuilderDirty(false)
     await refreshLayout()
     notify(name ? 'Artboard and layout saved' : 'Artboard saved')
   }
   if (reviewOpen) return (
     <DesignReview book={book} layout={layout} api={api} onClose={() => setReviewOpen(false)}
       onApplied={(saved, target, action) => {
-        if (action === 'accept') setDesign((local) => {
-          if (target.kind === 'cover') return {
-            ...local,
-            coverBuilders: { ...local.coverBuilders, [target.panel]: saved.design.coverBuilders[target.panel] },
-          }
-          const field = target.kind === 'master' ? 'masters' : 'overrides'
-          const key = target.kind === 'master' ? target.scope : target.pageKey
-          return { ...local, [field]: { ...local[field], [key]: {
-            ...local[field]?.[key], builder: saved.design[field][key].builder,
-          } } }
-        })
-        update(saved)
+        if (action === 'accept' && !dirty) useSavedDesign(saved)
+        else update(saved)
         setReviewOpen(false)
         void refreshLayout()
         notify(action === 'accept' ? 'Design applied' : 'Design rejected')
@@ -2904,6 +2987,7 @@ function Design({ book, update, report, notify }) {
     )
     return (
       <section className="stage design-stage builder-stage">
+        {designConflictNotice}
         <Suspense
           fallback={<p role="status">Loading visual layout builder…</p>}
         >
@@ -2923,7 +3007,8 @@ function Design({ book, update, report, notify }) {
             artboardLabel={canCover ? `Cover · ${panel}`
               : editingMaster ? `Master · ${masterScopes[masterScope]}` : `Print page ${index + 1}`}
             onSave={saveBuilder}
-            onClose={() => setBuilderOpen(false)}
+            onDirtyChange={setBuilderDirty}
+            onClose={() => { setBuilderOpen(false); setBuilderDirty(false) }}
           />
         </Suspense>
       </section>
@@ -2931,6 +3016,7 @@ function Design({ book, update, report, notify }) {
   }
   return (
     <div className="stage design-stage">
+      {designConflictNotice}
       {mode === 'Page composition' && stories.length > 0 &&
         <ThreadPreview frames={frames} stories={stories} width={book.design.width}
           height={book.design.height} onFit={setThreadPreview} />}
@@ -3550,15 +3636,14 @@ function Design({ book, update, report, notify }) {
                       />
                     </div>
                     <Button
-                      disabled={!wrap.spine || !layout || saving}
+                      disabled={!wrap.spine || !layout || saving || dirty}
                       onClick={async () => {
                         try {
                           const next = await api(endpoint + '/wrap', 'POST', {
                             spine: Number(wrap.spine),
                             bleed: Number(wrap.bleed),
                           })
-                          tweak('wrap', next.design.wrap)
-                          update(next)
+                          useSavedDesign(next)
                           notify('Wrap dimensions confirmed')
                         } catch (err) {
                           report(err)

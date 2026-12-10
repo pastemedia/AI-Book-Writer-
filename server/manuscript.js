@@ -6,7 +6,7 @@ import {
   Document, ExternalHyperlink, FootnoteReferenceRun, HeadingLevel, ImageRun, Packer, Paragraph,
   Table, TableCell, TableRow, TextRun, WidthType,
 } from 'docx'
-import { asset, cleanHtml, escape, latest, need, saveImportedBook } from './books.js'
+import { cleanHtml, escape, latest, need, saveImportedBook } from './books.js'
 import { readZip } from './omega-archive.js'
 import { chapterGroup } from '../shared/chapter-theme.js'
 
@@ -127,7 +127,14 @@ function wordStyleDefinition(style, base = 'Normal') {
   }
 }
 
-export async function exportWord(book) {
+export async function exportWord(book, prepareImages) {
+  const chapters = book.chapters.map((chapter) => ({
+    chapter, root: load(latest(chapter).html, null, false),
+  }))
+  const sources = new Set(chapters.flatMap(({ root }) =>
+    root('img').toArray().map((node) => node.attribs.src)))
+  const images = book.assets.filter(({ id }) => sources.has('/asset/' + id))
+  const prepared = images.length ? await prepareImages(images) : new Map()
   const named = normalizeManuscriptStyles(book.design?.manuscriptStyles)
   const paragraphs = new Map(named.filter(({ kind }) => kind === 'paragraph')
     .map((style) => [style.id, style]))
@@ -160,13 +167,11 @@ export async function exportWord(book) {
       if (node.type === 'text') return [new TextRun({ ...style, text: node.data })]
       if (node.name === 'br') return [new TextRun({ break: 1 })]
       if (node.name === 'img') {
-        const info = book.assets.find((item) => '/asset/' + item.id === node.attribs.src)
-        if (!info || info.mime === 'image/webp')
-          return [new TextRun(node.attribs.alt || '[Image]')]
-        return [new ImageRun({ data: asset(book.id, info.id).bytes,
-          type: info.mime === 'image/png' ? 'png' : 'jpg',
-          transformation: { width: 240, height: 160 },
-          altText: { title: info.name, description: info.alt || '', name: info.name } })]
+        const image = prepared.get(node.attribs.src)
+        if (!image) return [new TextRun(node.attribs.alt || '[Image]')]
+        const { data, type, transformation, name, alt } = image
+        return [new ImageRun({ data, type, transformation,
+          altText: { title: name, description: node.attribs.alt ?? alt ?? '', name } })]
       }
       if (node.name === 'sup' && node.attribs['data-footnote']) {
         const id = ++noteNumber
@@ -224,13 +229,13 @@ export async function exportWord(book) {
     })
   }
   let group = ''
-  for (const chapter of book.chapters) {
+  for (const { chapter, root } of chapters) {
     const next = chapterGroup(chapter)
     if (next && next !== group) children.push(new Paragraph({ text: next, style: 'Subtitle', pageBreakBefore: children.length > 0 }))
     children.push(new Paragraph({ text: chapter.title, heading: HeadingLevel.HEADING_1,
       pageBreakBefore: children.length > 0 && (!next || next === group) }))
     group = next
-    children.push(...blocks(load(latest(chapter).html, null, false).root().contents().toArray()))
+    children.push(...blocks(root.root().contents().toArray()))
   }
   return Packer.toBuffer(new Document({ title: book.meta.title, creator: book.meta.author,
     footnotes, numbering,

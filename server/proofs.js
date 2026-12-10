@@ -1,3 +1,4 @@
+import { asAccount } from './account-context.js'
 import { db, get, id, need } from './books.js'
 import { exportBook, fingerprint, paginate, proofReport } from './editions.js'
 
@@ -103,7 +104,9 @@ export async function runProofs() {
     while (
       (job = db
         .prepare(
-          "SELECT id, snapshot, platform FROM proofs WHERE status='queued' ORDER BY created LIMIT 1",
+          `SELECT proofs.id, proofs.snapshot, proofs.platform, books.owner FROM proofs
+            JOIN books ON books.id = proofs.book
+            WHERE proofs.status = 'queued' ORDER BY proofs.created LIMIT 1`,
         )
         .get())
     ) {
@@ -115,8 +118,10 @@ export async function runProofs() {
       if (!claim.changes) continue
       try {
         const book = JSON.parse(job.snapshot)
-        const layout = await paginate(book)
-        const artifact = await exportBook(book, 'pdf')
+        const { layout, artifact } = await asAccount(job.owner, async () => ({
+          layout: await paginate(book),
+          artifact: await exportBook(book, 'pdf'),
+        }))
         db.prepare(
           "UPDATE proofs SET status='ready', name=?, bytes=?, preflight=?, snapshot=NULL WHERE id=?",
         ).run(
