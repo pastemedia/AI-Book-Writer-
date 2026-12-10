@@ -21,3 +21,14 @@ test('source import rejects CSS URLs and attempts to break out of an inline decl
     html: '<p style="color:green} body { opacity:0">Text</p>', css: '',
   }), /declarations only/)
 })
+
+test('artboard source preserves editable photo crop and group locking metadata', () => {
+  const result = prepareArtboardSource({
+    html: '<div class="layout-layer-group" data-layer-group="true" data-layer-locked="true"><figure class="layout-photo-frame"><img id="photo" src="/asset/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" alt="A portrait"></figure></div>',
+    css: '#photo{object-position:35% 65%;transform-origin:35% 65%;transform:scale(1.5)}',
+  })
+  assert.match(result.html, /data-layer-group="true"/)
+  assert.match(result.html, /data-layer-locked="true"/)
+  assert.match(result.html, /alt="A portrait"/)
+  assert.match(result.css, /object-position:35% 65%/)
+})

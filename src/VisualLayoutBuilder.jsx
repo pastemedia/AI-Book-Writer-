@@ -1,3 +1,6 @@
+import ArtboardArrange from './ArtboardArrange.jsx'
+import PhotoFrameControls, { findPhotoFrame, photoFrameClass } from './PhotoFrameControls.jsx'
+import { containsLockedLayer, lockedAncestor, syncLayerLocks } from './artboard-arrange.js'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import {
   ArrowLeft, Check, Code2, Copy, Eye, EyeOff, FileText, Heading,
@@ -91,6 +94,7 @@ export default function VisualLayoutBuilder({
   const [templateImage, setTemplateImage] = useState('')
   const [layoutName, setLayoutName] = useState('')
   const [selection, setSelection] = useState('')
+  const [, updateSelection] = useState(0)
   const [imageSelected, setImageSelected] = useState(false)
   const [freePlacement, setFreePlacement] = useState(false)
   const [history, setHistory] = useState(initialHistory)
@@ -118,7 +122,9 @@ export default function VisualLayoutBuilder({
         book.design.leading,
         book.design.designSystem,
       ) +
-      'body{margin:0;min-height:100vh;background:var(--book-paper,white)}'
+      'body{margin:0;min-height:100vh;background:var(--book-paper,white)}' +
+      '[data-cropping="true"],[data-cropping="true"] img{cursor:grab;touch-action:none}' +
+      '[data-cropping="true"] img:active{cursor:grabbing}'
     const instance = grapesjs.init({
       container: shell.current,
       height: '100%',
@@ -205,7 +211,7 @@ export default function VisualLayoutBuilder({
     instance.Commands.add('tlb-clone', (editor) => {
       const selected = editor.getSelected()
       const parent = selected?.parent()
-      if (!parent || !selected.get('copyable')) return
+      if (!parent || !selected.get('copyable') || lockedAncestor(selected)) return
       const [copy] = parent.append(selected.toHTML(), { at: selected.index() + 1 })
       if (copy) editor.select(copy)
     })
@@ -222,9 +228,18 @@ export default function VisualLayoutBuilder({
     const syncSelection = () => {
       const selected = instance.getSelected()
       setSelection(selected ? selected.getName() : '')
+      updateSelection((previous) => previous + 1)
       setImageSelected(Boolean(selected?.is('image')))
     }
     instance.on('update undo redo', syncHistory)
+    const syncLocks = () => {
+      const wrapper = instance.getWrapper()
+      if (wrapper) syncLayerLocks(wrapper)
+    }
+    instance.on('undo redo', syncLocks)
+    instance.on('component:add', (component) => {
+      if (lockedAncestor(component) || containsLockedLayer(component)) syncLocks()
+    })
     instance.on('component:selected component:deselected', syncSelection)
     instance.on('load', () => {
       protect()
@@ -246,6 +261,7 @@ export default function VisualLayoutBuilder({
         )
         instance.setStyle(current.css || '')
       }
+      syncLocks()
       instance.UndoManager.clear()
       instance.clearDirtyCount()
       syncHistory()
@@ -321,7 +337,7 @@ export default function VisualLayoutBuilder({
     )
       onClose()
   }
-  function dropTarget(position) {
+  function dropTarget(position, image) {
     const instance = editor.current
     const frame = instance.Canvas.getFrameEl()
     const bounds = frame.getBoundingClientRect()
@@ -330,9 +346,15 @@ export default function VisualLayoutBuilder({
     const x = ((position.x - bounds.left) * frame.clientWidth) / bounds.width
     const y = ((position.y - bounds.top) * frame.clientHeight) / bounds.height
     const wrapper = instance.getWrapper()
-    if (freePlacement) return { frame, bounds, x, y, parent: wrapper }
     const hit = instance.Canvas.getDocument()?.elementFromPoint(x, y)
-    const column = wrapper.find('.layout-column').find((item) => item.getEl()?.contains(hit))
+    const photo = image && wrapper.find('.' + photoFrameClass).find((item) =>
+      item.getEl()?.contains(hit) && !lockedAncestor(item))
+    if (photo) {
+      const rect = photo.getEl().getBoundingClientRect()
+      return { frame, bounds, x: rect.x, y: rect.y, width: rect.width, height: rect.height, photo }
+    }
+    if (freePlacement) return { frame, bounds, x, y, parent: wrapper }
+    const column = wrapper.find('.layout-column').find((item) => item.getEl()?.contains(hit) && !lockedAncestor(item))
     const parent = column || wrapper
     const children = parent.components().models
     const next = children.findIndex((child) => {
@@ -366,10 +388,10 @@ export default function VisualLayoutBuilder({
     if (items?.length) instance.select(items[0])
   }
 
-  function showDropHint(event) {
+  function showDropHint(event, image) {
     const origin = blockDrag.current
     if (!origin || Math.hypot(event.clientX - origin.x, event.clientY - origin.y) < 6) return
-    const target = dropTarget({ x: event.clientX, y: event.clientY })
+    const target = dropTarget({ x: event.clientX, y: event.clientY }, image)
     if (!target) return setDropHint(null)
     const artboard = shell.current.parentElement.getBoundingClientRect()
     const { bounds, frame } = target
@@ -378,7 +400,8 @@ export default function VisualLayoutBuilder({
     setDropHint({
       left: bounds.left - artboard.left + target.x * scaleX,
       top: bounds.top - artboard.top + target.y * scaleY,
-      width: freePlacement ? 12 : target.width * scaleX,
+      width: freePlacement && !target.photo ? 12 : target.width * scaleX,
+      ...(target.photo && { height: target.height * scaleY }),
     })
   }
 
@@ -388,7 +411,7 @@ export default function VisualLayoutBuilder({
     blockDrag.current = { x: event.clientX, y: event.clientY }
     event.currentTarget.setPointerCapture(event.pointerId)
   }
-  function endBlock(event, html) {
+  function endBlock(event, html, image) {
     const origin = blockDrag.current
     blockDrag.current = null
     setDropHint(null)
@@ -398,8 +421,32 @@ export default function VisualLayoutBuilder({
     )
       return
     dragged.current = true
-    insert(html, { x: event.clientX, y: event.clientY })
+    const position = { x: event.clientX, y: event.clientY }
+    const target = image && dropTarget(position, image)
+    if (target?.photo) insertPhoto(target.photo, image)
+    else insert(html, position)
   }
+
+  function insertPhoto(frame, image) {
+    if (lockedAncestor(frame)) return
+    const src = assetPath + image.id
+    const previous = frame.find('img')[0]
+    if (previous) {
+      previous.set('src', src)
+      previous.addAttributes({ alt: image.alt })
+    } else {
+      frame.components(`<img src="${src}" alt="${encode(image.alt)}">`)
+    }
+    editor.current.select(frame)
+  }
+
+  function chooseImage(image) {
+    const frame = findPhotoFrame(editor.current.getSelected())
+    if (frame) {
+      if (!lockedAncestor(frame)) insertPhoto(frame, image)
+    } else insert(imageMarkup(image))
+  }
+
   function artboardSource() {
     return {
       html: editor.current.getHtml().replace(assetPattern, '/asset/'),
@@ -412,6 +459,7 @@ export default function VisualLayoutBuilder({
     instance.select()
     instance.setComponents(value.html.replaceAll('src="/asset/', 'src="' + assetPath))
     instance.setStyle(value.css)
+    syncLayerLocks(instance.getWrapper())
     setSource(null)
     setError('')
   }
@@ -460,7 +508,7 @@ export default function VisualLayoutBuilder({
         type="button"
         disabled={!ready || saving || previewing}
         onPointerDown={beginBlock}
-        onPointerMove={showDropHint}
+        onPointerMove={(event) => showDropHint(event)}
         onPointerUp={(event) => endBlock(event, html)}
         onPointerCancel={() => {
           blockDrag.current = null
@@ -480,6 +528,9 @@ export default function VisualLayoutBuilder({
 
   const instance = ready ? editor.current : null
   const selected = instance?.getSelected()
+  const selectedLayers = instance?.getSelectedAll() || []
+  const locked = selected && lockedAncestor(selected)
+  const photoFrame = selectedLayers.length === 1 ? findPhotoFrame(selected) : null
   const trail = []
   for (let component = selected; component && !component.is('wrapper'); component = component.parent())
     trail.unshift(component)
@@ -512,13 +563,14 @@ export default function VisualLayoutBuilder({
             <Redo2 size={18} />
           </button>
           <button className="builder-icon" aria-label="Duplicate selected" title="Duplicate selected"
-            disabled={!ready || saving || previewing || !selection}
+            disabled={!ready || saving || previewing || !selection || Boolean(locked)}
             onClick={() => editor.current.runCommand('tlb-clone')}>
             <Copy size={17} />
           </button>
           <button className="builder-icon" aria-label="Remove selected" title="Remove selected"
-            disabled={!ready || saving || previewing || !selection}
-            onClick={() => editor.current.getSelected()?.remove()}>
+            disabled={!ready || saving || previewing || !selection || Boolean(locked)}
+            onClick={() => editor.current.getSelectedAll()
+              .filter((component) => !lockedAncestor(component)).forEach((component) => component.remove())}>
             <Trash2 size={17} />
           </button>
         </div>
@@ -647,7 +699,14 @@ export default function VisualLayoutBuilder({
               <div className="builder-images">
                 {book.assets.map((image) => (
                   <button key={image.id} type="button" disabled={!ready || saving}
-                    onClick={() => insert(imageMarkup(image))} title={image.name}>
+                    onPointerDown={beginBlock}
+                    onPointerMove={(event) => showDropHint(event, image)}
+                    onPointerUp={(event) => endBlock(event, imageMarkup(image), image)}
+                    onPointerCancel={() => { blockDrag.current = null; dragged.current = false; setDropHint(null) }}
+                    onClick={(event) => {
+                      if (!dragged.current || event.detail === 0) chooseImage(image)
+                      dragged.current = false
+                    }} title={image.name}>
                     <img src={assetPath + image.id} alt="" loading="lazy" />
                     <span>{image.name}</span>
                   </button>
@@ -659,7 +718,7 @@ export default function VisualLayoutBuilder({
         <div className="builder-workspace">
           <div className="builder-artboard">
             <div className="builder-canvas" ref={shell} />
-            {dropHint && <div className={`builder-drop-hint${freePlacement ? ' free' : ''}`}
+            {dropHint && <div className={`builder-drop-hint${dropHint.height ? ' photo' : freePlacement ? ' free' : ''}`}
               style={dropHint} aria-hidden="true" />}
             {guidesVisible && !previewing && guideBounds && (
               <PrintGuideOverlay guides={guides} anchor={guideAnchor} style={guideBounds} />
@@ -690,8 +749,13 @@ export default function VisualLayoutBuilder({
         </div>
         <aside className="builder-sidebar builder-inspector" aria-label="Element inspector" hidden={previewing}>
           <h2><SlidersHorizontal size={16} aria-hidden="true" /> Inspector</h2>
-          <p className="builder-selection">{selection || 'Select an element on the page or in Layers to edit its styles.'}</p>
-          {imageSelected && book.assets.length > 0 && (
+          <p className="builder-selection">{selectedLayers.length > 1 ? selectedLayers.length + ' layers selected'
+            : selection || 'Select an element. Ctrl/⌘-click to select multiple layers.'}</p>
+          {instance && <ArtboardArrange editor={instance} selected={selectedLayers} disabled={saving}
+            onChange={() => updateSelection((previous) => previous + 1)} />}
+          {photoFrame && <PhotoFrameControls key={photoFrame.getId()} frame={photoFrame}
+            assets={book.assets} insertPhoto={insertPhoto} disabled={saving || Boolean(locked)} />}
+          {imageSelected && !photoFrame && !locked && book.assets.length > 0 && (
             <label className="field">
               <span>Replace selected image</span>
               <select value="" disabled={saving} onChange={(event) => {
@@ -707,9 +771,9 @@ export default function VisualLayoutBuilder({
               </select>
             </label>
           )}
-          {focusedLayout && <FocusedLayoutControls key={focusedLayout.getId()} component={focusedLayout} />}
-          <div ref={styles} hidden={!selection} />
-          <details className="builder-traits" hidden={!selection}>
+          {focusedLayout && !locked && <FocusedLayoutControls key={focusedLayout.getId()} component={focusedLayout} />}
+          <div ref={styles} hidden={!selection || Boolean(locked) || selectedLayers.length > 1} />
+          <details className="builder-traits" hidden={!selection || Boolean(locked) || selectedLayers.length > 1}>
             <summary>Element attributes</summary>
             <div ref={traits} />
           </details>

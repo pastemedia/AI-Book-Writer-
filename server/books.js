@@ -62,7 +62,7 @@ export function cleanHtml(html, layout = false, preserveClasses = layout) {
       'col',
     ],
     allowedAttributes: {
-      '*': ['id', 'lang', 'dir', ...(preserveClasses ? ['class'] : []), ...(layout ? ['title', 'data-running', 'data-layout', 'data-layout-field'] : [])],
+      '*': ['id', 'lang', 'dir', ...(preserveClasses ? ['class'] : []), ...(layout ? ['title', 'data-running', 'data-layout', 'data-layout-field', 'data-layer-group', 'data-layer-locked'] : [])],
       a: layout ? ['title'] : ['href', 'title'],
       img: ['src', 'alt', 'title', 'width', 'height', 'data-wrap'],
       td: ['colspan', 'rowspan'],

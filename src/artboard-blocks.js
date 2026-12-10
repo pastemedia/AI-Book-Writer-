@@ -1,5 +1,5 @@
 import {
-  AlignLeft, Columns2, Columns3, Heading, LayoutPanelLeft, LayoutPanelTop,
+  AlignLeft, Columns2, Columns3, Heading, Image, LayoutPanelLeft, LayoutPanelTop,
   List, Quote, SeparatorHorizontal, Table2,
 } from 'lucide-react'
 
@@ -16,6 +16,7 @@ export const artboardBlocks = [
       ['three-columns', 'Three columns', Columns3, row(column('First column'), column('Second column'), column('Third column'))],
       ['sidebar', 'Text and sidebar', LayoutPanelLeft,
         row(column('Main story'), column('Sidebar note', 'layout-column-narrow'))],
+      ['photo-frame', 'Photo frame', Image, '<figure class="layout-photo-frame"><p>Drop a book image here</p></figure>'],
       ['divider', 'Divider', SeparatorHorizontal, '<hr>'],
     ],
   },
