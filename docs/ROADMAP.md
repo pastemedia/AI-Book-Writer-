@@ -1,48 +1,20 @@
 # Roadmap
 
-This is a proposed sequence, not a release schedule. Application milestones are unimplemented unless marked complete.
+## Shipped in v0.1.0
 
-## Foundation
+- Private author accounts and book libraries backed by SQLite
+- Seven book templates, BookForge import, chapter editing, and revision history
+- Indic keyboards for Meitei Mayek and Meitei in Bengali script
+- Interior and cover composition, reusable layouts, and master pages
+- EPUB and HTML export, PDF proofs, cover exports, and edition packages
+- Optional ChatGPT MCP workflows for proposed revisions and proof requests
 
-- [x] Publish the project overview and explicit planning-stage status.
-- [x] Document the intended features and author workflow.
-- [x] Add reusable planning and prompt templates.
-- [x] Add contribution and issue-reporting guidance.
-- [ ] Choose a repository license.
-- [ ] Agree on the initial audience and smallest useful workflow.
+## Proposed improvements
 
-## Milestone 1: Product and technical decisions
+- Add checks for account isolation, edition exports, and multilingual font embedding to release automation.
+- Improve recovery tools for author libraries and interrupted proof requests.
+- Expand layout and export tests for long manuscripts, pictures, and non-Latin scripts.
+- Evaluate additional AI provider integrations and collaborative review.
+- Choose a project license.
 
-- [ ] Select a delivery platform and technology stack.
-- [ ] Define the manuscript, outline, and revision data model.
-- [ ] Decide local versus hosted storage and backup behavior.
-- [ ] Document privacy expectations and provider data flow.
-- [ ] Define usability and data-preservation checks.
-
-## Milestone 2: Manual author workspace
-
-- [ ] Implement book briefs and editable outlines.
-- [ ] Add a chapter editor and revision recovery.
-- [ ] Support reference notes and reusable prompts.
-- [ ] Verify a complete manual planning-to-revision workflow.
-
-## Milestone 3: First AI integration
-
-- [ ] Select one provider and document its actual API requirements.
-- [ ] Implement secure credential handling and explicit context sharing.
-- [ ] Add preview and approval for generated changes.
-- [ ] Test failures, limits, and manuscript preservation.
-
-## Milestone 4: Design and export
-
-- [ ] Add design briefs and front/back matter support.
-- [ ] Select and verify initial export formats.
-- [ ] Inspect sample outputs in the intended editing or publishing workflow.
-
-## Milestone 5: Publishing preparation
-
-- [ ] Add editable metadata and submission checklists.
-- [ ] Verify any platform-specific guidance against current requirements.
-- [ ] Publish setup, usage, and release documentation for the working application.
-
-Future proposals may include additional providers, collaboration, and more export formats. Propose changes through an issue before treating them as committed scope.
+The proposed items have no scheduled release date.

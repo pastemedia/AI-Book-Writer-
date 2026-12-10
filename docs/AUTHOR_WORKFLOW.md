@@ -1,6 +1,6 @@
 # Author workflow
 
-This guide can be followed manually today. It does not require an AI Book Writer application.
+Follow this guide in the AI Book Writer workspace or with your preferred editor. The [README](../README.md) covers setup and edition exports.
 
 ## 1. Define the book
 

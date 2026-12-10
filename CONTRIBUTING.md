@@ -1,6 +1,6 @@
 # Contributing
 
-Thank you for helping shape AI Book Writer. The project is in its planning stage; there is no application build or automated test suite yet.
+Thank you for helping shape AI Book Writer. Use the [local setup instructions](README.md#run-locally) to build and run the app.
 
 ## Discuss a change
 
@@ -14,7 +14,7 @@ Open an issue describing the author problem, a concrete example, and the expecte
 4. Keep current functionality separate from proposals.
 5. Describe the change and how you verified it in the pull request.
 
-For future application code, include relevant validation instructions and document any new dependencies or configuration. Do not invent setup commands before the corresponding code exists.
+For application changes, run the build and exercise the affected workflow. Document new dependencies or settings and include a sample book you have permission to share if it helps reproduce the issue.
 
 ## Contribution expectations
 

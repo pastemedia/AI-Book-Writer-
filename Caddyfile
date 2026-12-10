@@ -1,0 +1,6 @@
+{$WRITER_DOMAIN} {
+    encode zstd gzip
+    reverse_proxy writer:3000 {
+        flush_interval -1
+    }
+}

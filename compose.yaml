@@ -1,0 +1,36 @@
+services:
+  writer:
+    build: .
+    restart: unless-stopped
+    init: true
+    environment:
+      PUBLIC_URL: https://${WRITER_DOMAIN:?Set the public hostname}
+      BOOK_WRITER_USER: ${BOOK_WRITER_USER:-author}
+      BOOK_WRITER_PASSWORD: ${BOOK_WRITER_PASSWORD:?Configure the initial owner password}
+      OAUTH_ISSUER: ${OAUTH_ISSUER:-}
+      OAUTH_AUDIENCE: ${OAUTH_AUDIENCE:-}
+      OAUTH_OWNER_SUB: ${OAUTH_OWNER_SUB:-}
+    volumes:
+      - writer_data:/app/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/session').then(r=>{if(!r.ok)process.exitCode=1}).catch(()=>process.exitCode=1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      WRITER_DOMAIN: ${WRITER_DOMAIN:?Set the public hostname}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+volumes:
+  writer_data:
+  caddy_data:
+  caddy_config:
