@@ -796,6 +796,18 @@ function App() {
             connection can read your book brief and manuscript and submit
             chapter HTML for review.
           </p>
+          <p>
+            Writing, book design, and UI design skills are included in the MCP connection.
+            Ask the assistant to load a workflow before it starts drafting or designing.
+          </p>
+          {config?.skills?.length > 0 && (
+            <details>
+              <summary>Included workflow skills ({config.skills.length})</summary>
+              <ul>
+                {config.skills.map(({ name }) => <li key={name}><code>{name}</code></li>)}
+              </ul>
+            </details>
+          )}
           <label className="field">
             <span>MCP endpoint</span>
             <input

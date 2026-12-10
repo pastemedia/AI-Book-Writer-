@@ -1,3 +1,4 @@
+import { registerSkillWorkflows, skillCatalog, skillInstructions, skillRouting } from './mcp-skills.js'
 import { readWord, importWord } from './manuscript.js'
 import { asAccount } from './account-context.js'
 import {
@@ -222,7 +223,9 @@ async function getKeys() {
   return oauthKeys
 }
 function mcpServer() {
-  const server = new McpServer({ name: 'ai-book-writer', version: '0.1.0' })
+  const server = new McpServer({ name: 'ai-book-writer', version: '0.1.0' }, {
+    instructions: skillInstructions,
+  })
   const uuid = z.string().uuid()
   const tool = (name, description, inputSchema, fn, readOnlyHint = true) =>
     server.registerTool(
@@ -248,12 +251,13 @@ function mcpServer() {
         }
       },
     )
+  registerSkillWorkflows(server, tool)
   tool('list_projects', 'List books and their identifiers.', {}, () =>
     all().map(summary),
   )
   tool(
     'get_book_context',
-    'Read the brief, outline, continuity notes, and chapter order for a book.',
+    'Read the brief, outline, continuity notes, chapter order, and print settings. Load the relevant bundled skills before writing or designing.',
     { bookId: uuid },
     ({ bookId }) => {
       const book = get(bookId)
@@ -262,6 +266,15 @@ function mcpServer() {
         meta: book.meta,
         chapters: chapters(book),
         assets: book.assets,
+        design: {
+          width: book.design.width, height: book.design.height,
+          top: book.design.top, bottom: book.design.bottom,
+          inside: book.design.inside, outside: book.design.outside,
+          font: book.design.font, size: book.design.size, leading: book.design.leading,
+          theme: book.design.theme, chapterTheme: book.design.chapterTheme,
+          wrap: book.design.wrap,
+        },
+        workflowGuidance: skillRouting,
       }
     },
   )
@@ -276,7 +289,7 @@ function mcpServer() {
   )
   tool(
     'propose_chapter_html',
-    'Submit complete semantic chapter HTML for human review. Use the revision returned by get_chapter. Use a new title and role instead of chapter ID and revision to propose a new section.',
+    'Submit complete semantic chapter HTML for human review after loading the appropriate writing skill. Use the revision returned by get_chapter. Use a new title and role instead of chapter ID and revision to propose a new section.',
     {
       bookId: uuid,
       chapterId: uuid.optional(),
@@ -404,6 +417,7 @@ app.get('/api/config', (_req, res) =>
     mcpUrl: resource,
     oauthReady: oauthReady && Boolean(_req.account.oauth_subject),
     development,
+    skills: skillCatalog,
   }),
 )
 app.get('/api/typing/pramukh', (_req, res) =>

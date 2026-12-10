@@ -26,7 +26,9 @@ In the hosted workspace, your account gives you access to your own books, assets
 
 [Download the companion ZIP](https://github.com/pastemedia/AI-Book-Writer-/releases/download/companion-skills-v1.0.0/AI-Book-Writer-Companion-v1.0.0.zip) · [Browse all nine skills and installation instructions](companion-skills/README.md)
 
-Use a skill to prepare material and files. To have ChatGPT propose chapter edits or request proofs inside your private workspace, configure the optional OAuth-secured MCP connection below.
+The MCP connection serves the nine companion workflows plus **Design Interactive Websites** and **Compose Layered Layouts**. Authors who connect to the app can use these workflows without installing the companion bundle. The standalone bundle remains available for work outside the app.
+
+MCP clients receive workflow selection instructions at initialization. They can discover guidance with `list_skills`, load the skill and its references with `get_skill`, or open the skill resources and the `use_book_skill` prompt if their client supports them. For example, ask **“Load the book layout workflow and review the trim and typography of my book.”** The client controls when it reads and applies the guidance. Existing account authorization and author review apply to book actions.
 
 ## Run locally
 

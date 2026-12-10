@@ -19,6 +19,7 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY package.json ./
 COPY server ./server
+COPY companion-skills/ai-book-writer-companion/skills ./companion-skills/ai-book-writer-companion/skills
 COPY shared ./shared
 RUN install -d -m 0700 -o node -g node /app/data
 USER node
