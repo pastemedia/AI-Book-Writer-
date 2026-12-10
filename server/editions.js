@@ -1,3 +1,5 @@
+import { chapterGroup, chapterThemeCss } from '../shared/chapter-theme.js'
+import { exportWord, printNotes, renderedNotes } from './manuscript.js'
 import {
   coverPanels,
   hasFrontCover,
@@ -37,7 +39,7 @@ export const fingerprint = (book) => {
       JSON.stringify([
         book.meta.title,
         book.meta.language,
-        book.chapters.map((ch) => [ch.id, ch.title, ch.role, latest(ch).id]),
+        book.chapters.map((ch) => [ch.id, ch.title, ch.role, ch.volume || '', ch.part || '', latest(ch).id]),
         { ...design, cover: [], wrap: null },
         ...(book.omega ? [book.omega.styles, book.chapters.map(ch => ch.omega || null)] : []),
       ]),
@@ -76,6 +78,12 @@ export function bookCss(d, fontPrefix = null) {
 .flow h1{font-size:2em;margin:0 0 1.05em}.flow p{margin:0 0 .7em}.flow img{max-width:100%;height:auto}.flow figure{margin:1em 0}.flow table{border-collapse:collapse;max-width:100%}.flow :is(td,th){border:1px solid #aaa;padding:.25em}
 .folio{position:absolute;bottom:5mm;left:0;width:100%;text-align:center;font:9pt serif}.layer{position:absolute;overflow-wrap:anywhere;white-space:pre-wrap;font-family:Georgia,${indicFamilies},serif;line-height:1.12}.layer img{display:block;width:100%;height:auto}
 ${bookTemplates[d.theme]?.css || ''}
+${chapterThemeCss(d.chapterTheme, '.flow .chapter-heading')}
+.print-footnotes{position:absolute;bottom:${d.bottom}mm;left:${d.inside}mm;right:${d.outside}mm;border-top:1px solid #9a998c;padding:.45em 0 0;margin:0;font:${Math.max(7, d.size * .78)}pt/1.3 ${d.font},${indicFamilies},serif;overflow-wrap:anywhere}
+.verso>.print-footnotes{left:${d.outside}mm;right:${d.inside}mm}
+.print-footnotes:empty{display:none}
+.print-footnotes p{margin:0 0 .25em}
+.flow a[role="doc-noteref"],.print-footnotes a{color:inherit;text-decoration:none}
 ${d.css}
 ${visualLayoutStyle(d.font, d.size, d.leading)}
 .page>.visual-layout{position:absolute;top:${d.top}mm;right:${d.outside}mm;bottom:${d.bottom}mm;left:${d.inside}mm;overflow:hidden}
@@ -149,7 +157,10 @@ function pageBody(page, index, book, urls, showLayers = true) {
       : `<span class="folio">${index + 1}</span>`
   const styleKeys = page.styleKeys?.length ? ` data-omega-styles="${page.styleKeys.join(' ')}"` : ''
   const fixed = page.kind === 'fixed' ? ' fixed-page' : ''
-  return `<main class="page ${index % 2 ? 'verso' : 'recto'}${fixed}" id="page-${page.key}" data-role="${page.role}" data-master="${page.master}"><div class="flow"${styleKeys}>${resolveAssets(page.html, urls)}</div>${visualMarkup(override?.builder, page.key, urls)}${rendered}${folio}</main>`
+  const notes = page.footnotes
+    ? `<aside class="print-footnotes" aria-label="Footnotes">${page.footnotes}</aside>` : ''
+  const flowHeight = notes ? ` style="height:calc(100% - ${page.footnoteSpace}px)"` : ''
+  return `<main class="page ${index % 2 ? 'verso' : 'recto'}${fixed}" id="page-${page.key}" data-role="${page.role}" data-master="${page.master}"><div class="flow"${styleKeys}${flowHeight}>${resolveAssets(page.html, urls)}</div>${notes}${visualMarkup(override?.builder, page.key, urls)}${rendered}${folio}</main>`
 }
 function scopeCss(src, key) {
   // The scope keeps page rules confined to their matching artboard.
@@ -276,20 +287,53 @@ const getUrls = (book, prefix) => ({
   ...assetUrls(book, prefix),
   alt: Object.fromEntries(book.assets.map((info) => [info.id, info.alt])),
 })
+function chapterHeading(ch, previous) {
+  const group = chapterGroup(ch)
+  const groupHeading = group && group !== chapterGroup(previous || {})
+    ? `<p class="chapter-group">${escape(group)}</p>` : ''
+  const heading = ch.omega?.hasHeading ? '' : `<h1 class="chapter-heading">${escape(ch.title)}</h1>`
+  return groupHeading && heading ? `<header class="chapter-opener">${groupHeading}${heading}</header>`
+    : groupHeading + heading
+}
+function ebookCss(book, prefix) {
+  return indicFontCss(prefix) +
+    `body{line-height:1.5;font-family:${indicFamilies},serif}
+    img{max-width:100%;height:auto}
+    img[data-wrap="left"]{float:left;width:45%;margin:0 .75em .5em 0}
+    img[data-wrap="right"]{float:right;width:45%;margin:0 0 .5em .75em}
+    figure{margin-inline:0}
+    ${chapterThemeCss(book.design.chapterTheme, '.chapter-heading')}`
+}
+export function ebookPreview(book, section, scale) {
+  const index = book.chapters.findIndex((chapter) => chapter.id === section)
+  need(index >= 0, 'Chapter not found.', 404)
+  const ch = book.chapters[index]
+  return document(book, ch.title,
+    chapterHeading(ch, book.chapters[index - 1]) +
+      resolveAssets(renderedNotes(latest(ch).html, ch.id), getUrls(book, 'data')),
+    ebookCss(book, null) + `body{font-size:${scale}%;max-width:50em;margin:1.25em auto;padding:0 1em;overflow-wrap:anywhere}`)
+}
 const layouts = new Map()
 export async function paginate(book) {
   const key = fingerprint(book)
   if (layouts.has(key)) return layouts.get(key)
   const pending = tab(async (page) => {
     const urls = getUrls(book, 'data')
-    const sections = book.chapters.map((ch) => ({
-      id: ch.id,
-      role: ch.role,
-      title: ch.title,
-      kind: ch.omega?.kind || 'flow',
-      styleKeys: ch.omega?.styleKeys || [],
-      html: (ch.omega?.hasHeading ? '' : `<h1>${escape(ch.title)}</h1>`) + latest(ch).html,
-    }))
+    const sections = book.chapters.map((ch, index) => {
+      const fixed = ch.omega?.kind === 'fixed'
+      const content = fixed
+        ? { html: renderedNotes(latest(ch).html, ch.id), notes: {} }
+        : printNotes(latest(ch).html, ch.id)
+      return {
+        id: ch.id,
+        role: ch.role,
+        title: ch.title,
+        kind: fixed ? 'fixed' : 'flow',
+        styleKeys: ch.omega?.styleKeys || [],
+        notes: content.notes,
+        html: chapterHeading(ch, book.chapters[index - 1]) + content.html,
+      }
+    })
     const masters = book.design.masters || {}
     const source = sections
       .map(
@@ -304,7 +348,7 @@ export async function paginate(book) {
       document(
         book,
         'Pagination',
-        source + '<main class="page"><div class="flow"></div></main>',
+        source + '<main class="page"><div class="flow"></div><aside class="print-footnotes"></aside></main>',
         bookRenderCss(book) + masterCss(book.design) + overrideCss,
       ),
     )
@@ -320,6 +364,26 @@ export async function paginate(book) {
         const byRole = new Map(slots)
         const surface = document.querySelector('main')
         const flow = surface.firstElementChild
+        const noteArea = surface.querySelector('.print-footnotes')
+        let noteSpace = 0
+        let noteIds = ''
+        function layoutNotes(notes) {
+          if (!Object.keys(notes).length && !noteIds) return
+          const ids = [...new Set([...flow.querySelectorAll('a[role="doc-noteref"]')]
+            .map((link) => link.hash.slice(1)).filter((key) => Object.hasOwn(notes, key)))]
+          const key = ids.join(' ')
+          if (key === noteIds) return
+          noteIds = key
+          noteArea.replaceChildren(...ids.map((id) => {
+            const note = notes[id]
+            const line = document.createElement('p')
+            line.id = id
+            line.textContent = note.number + '. ' + note.text
+            return line
+          }))
+          noteSpace = ids.length ? Math.ceil(noteArea.getBoundingClientRect().height) + 8 : 0
+          flow.style.height = noteSpace ? 'calc(100% - ' + noteSpace + 'px)' : ''
+        }
         const pages = []
         const problems = []
         const originals = new Map(
@@ -331,6 +395,7 @@ export async function paginate(book) {
           const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT)
           const points = []
           while (walker.nextNode()) {
+            if (walker.currentNode.parentElement.closest('a[role="doc-noteref"]')) continue
             for (const match of walker.currentNode.data.matchAll(/\s+/gu)) {
               points.push([walker.currentNode, match.index + match[0].length])
             }
@@ -367,14 +432,16 @@ export async function paginate(book) {
         )
         if (missing.some(Boolean))
           problems.push('One or more manuscript images could not be decoded.')
-        const fits = () =>
-          flow.scrollHeight <= flow.clientHeight + 1 &&
+        const fits = (notes) => {
+          layoutNotes(notes)
+          return flow.scrollHeight <= flow.clientHeight + 1 &&
           flow.scrollWidth <= flow.clientWidth + 1 &&
           [...flow.children].every(
             (node) =>
               node.getBoundingClientRect().bottom <=
               flow.getBoundingClientRect().bottom + 1,
           )
+        }
         for (const [sectionIndex, template] of [
           ...document.querySelectorAll('template'),
         ].entries()) {
@@ -382,7 +449,7 @@ export async function paginate(book) {
           const occurrences = new Map()
           const anchorFor = (node) => {
             if (
-              node.tagName === 'H1' &&
+              node.matches('h1,.chapter-opener') &&
               node === template.content.firstElementChild
             )
               return 'opener'
@@ -406,6 +473,7 @@ export async function paginate(book) {
             ]
           }
           const emit = () => {
+            layoutNotes(section.notes)
             for (const image of flow.querySelectorAll('img'))
               image.setAttribute(
                 'src',
@@ -419,13 +487,16 @@ export async function paginate(book) {
               kind: section.kind,
               styleKeys: section.styleKeys,
               html: flow.innerHTML,
+              footnotes: noteArea.innerHTML,
+              footnoteSpace: noteSpace,
             })
             flow.replaceChildren()
+            layoutNotes({})
           }
           if (section.kind === 'fixed') {
             start('opener', 0)
             flow.append(template.content.cloneNode(true))
-            if (!fits()) problems.push('Fixed page “' + section.title + '” exceeds the trim. Review its proof before exporting.')
+            if (!fits(section.notes)) problems.push('Fixed page “' + section.title + '” exceeds the trim. Review its proof before exporting.')
             emit()
             continue
           }
@@ -450,7 +521,7 @@ export async function paginate(book) {
                 if (!image.complete) await image.decode().catch(() => {})
               if (node.tagName === 'IMG' && !node.complete)
                 await node.decode().catch(() => {})
-              if (fits()) {
+              if (fits(section.notes)) {
                 done = true
                 continue
               }
@@ -467,7 +538,7 @@ export async function paginate(book) {
                 const mid = (low + high) >> 1
                 const [first, next] = split(node, points[mid])
                 flow.append(first)
-                if (next.textContent.trim() && fits()) {
+                if (next.textContent.trim() && fits(section.notes)) {
                   best = [first, next]
                   low = mid + 1
                 } else high = mid - 1
@@ -602,6 +673,21 @@ async function renderPdf(html) {
     })
   })
 }
+function ebookContents(entries, levels = ['volume', 'part']) {
+  const [level, ...remaining] = levels
+  if (!level) return entries.map(({ title, href }) =>
+    `<li><a href="${href}">${escape(title)}</a></li>`).join('')
+  const groups = []
+  for (const entry of entries) {
+    const title = entry[level]
+    if (groups.length && groups.at(-1).title === title) groups.at(-1).entries.push(entry)
+    else groups.push({ title, entries: [entry] })
+  }
+  return groups.map(({ title, entries }) => {
+    const children = ebookContents(entries, remaining)
+    return title ? `<li><span>${escape(title)}</span><ol>${children}</ol></li>` : children
+  }).join('')
+}
 export async function epub(book) {
   const zip = new JSZip()
   const manifest = []
@@ -629,8 +715,7 @@ export async function epub(book) {
   )
   zip.file(
     'EPUB/reader.css',
-    indicFontCss('fonts/') +
-      `body { line-height: 1.5; font-family: ${indicFamilies},serif; } img { max-width: 100%; height: auto; } img[data-wrap="left"] { float: left; width: 45%; margin: 0 .75em .5em 0; } img[data-wrap="right"] { float: right; width: 45%; margin: 0 0 .5em .75em; } figure { margin-inline: 0; }`,
+    ebookCss(book, 'fonts/'),
   )
   manifest.push(
     '<item id="style" href="reader.css" media-type="text/css"/>',
@@ -639,7 +724,7 @@ export async function epub(book) {
   addIndicFonts(zip, 'EPUB/fonts/', manifest)
   for (const [i, ch] of book.chapters.entries()) {
     const name = 'section-' + (i + 1)
-    const content = load(resolveAssets(latest(ch).html, urls), null, false)
+    const content = load(resolveAssets(renderedNotes(latest(ch).html, ch.id, true), urls), null, false)
     content('img')
       .filter((_, img) => !content(img).attr('src'))
       .remove()
@@ -672,14 +757,14 @@ export async function epub(book) {
       'EPUB/' + name + '.xhtml',
       doc(
         ch.title,
-        `<section epub:type="${ch.role === 'chapter' ? 'chapter' : ch.role + 'matter'}"><h1>${escape(ch.title)}</h1>${xml}</section>`,
+        `<section epub:type="${ch.role === 'chapter' ? 'chapter' : ch.role + 'matter'}">${chapterHeading(ch, book.chapters[i - 1])}${xml}</section>`,
       ),
     )
     manifest.push(
       `<item id="${name}" href="${name}.xhtml" media-type="${ext}"/>`,
     )
     spine.push(`<itemref idref="${name}"/>`)
-    nav.push(`<li><a href="${name}.xhtml">${escape(ch.title)}</a></li>`)
+    nav.push({ title: ch.title, volume: ch.volume, part: ch.part, href: name + '.xhtml' })
   }
   for (const info of book.assets) {
     const original = asset(book.id, info.id)
@@ -709,7 +794,7 @@ export async function epub(book) {
     'EPUB/nav.xhtml',
     doc(
       'Contents',
-      `<nav epub:type="toc" id="toc"><h1>Contents</h1><ol>${nav.join('')}</ol></nav>`,
+      `<nav epub:type="toc" id="toc"><h1>Contents</h1><ol>${ebookContents(nav)}</ol></nav>`,
     ),
   )
   const date = book.updated.replace(/\.\d+Z$/, 'Z')
@@ -795,6 +880,11 @@ async function coverImage(book, body, css, selector = '.cover') {
 }
 export async function exportBook(book, type) {
   const name = safeTitle(book)
+  if (type === 'docx') return {
+    name: name + '.docx',
+    mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    bytes: await exportWord(book),
+  }
   if (type === 'epub')
     return {
       name: name + '.epub',
@@ -899,7 +989,7 @@ export async function exportBook(book, type) {
       document(
         book,
         ch.title,
-        `<main><h1>${escape(ch.title)}</h1>${resolveAssets(latest(ch).html, urls)}</main>`,
+        `<main><h1>${escape(ch.title)}</h1>${resolveAssets(renderedNotes(latest(ch).html, ch.id), urls)}</main>`,
         '',
         '<link rel="stylesheet" href="reader.css">',
       ),

@@ -1,3 +1,4 @@
+import { readWord, importWord } from './manuscript.js'
 import { asAccount } from './account-context.js'
 import {
   beginSession,
@@ -54,6 +55,7 @@ import {
 import {
   coverPanelPreview,
   exportBook,
+  ebookPreview,
   fingerprint,
   paginate,
   preview,
@@ -444,6 +446,41 @@ app.post('/api/omega/import', readZipBody, async (req, res) => {
   const book = await importOmegaPackage(req.body, req.query.cover !== 'omit')
   res.status(201).json(safeBook(book))
 })
+const wordBody = express.raw({ type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', limit: maxPackageBytes, inflate: false })
+app.post('/api/word/:action', wordBody, async (req, res) => {
+  need(['inspect', 'import'].includes(req.params.action), 'Unknown Word action.', 404)
+  const split = req.query.split || '1'
+  need(['1', '2', 'none'].includes(split), 'Choose a chapter heading level.')
+  const title = string(req.query.title).trim() || 'Imported manuscript'
+  const manuscript = await readWord(req.body, title, split)
+  if (req.params.action === 'inspect') {
+    return res.json({
+      title, warnings: manuscript.warnings,
+      sections: manuscript.sections.map(({ title, html }) => ({ title, characters: html.length })),
+    })
+  }
+  const book = importWord(manuscript, {
+    author: req.account.pen_name || req.account.name, language: req.account.language,
+  })
+  res.status(201).json(safeBook(book))
+})
+app.put('/api/books/:book/groups', (req, res) => {
+  res.json(safeBook(change(req.params.book, (book) => {
+    const groups = req.body.groups
+    need(Array.isArray(groups) && groups.length <= book.chapters.length, 'Invalid chapter groups.')
+    for (const { id, volume, part } of groups) {
+      const chapter = findChapter(book, id)
+      chapter.volume = string(volume, 160).trim()
+      chapter.part = string(part, 160).trim()
+    }
+  }).book))
+})
+app.get('/api/books/:book/ebook-preview/:section', (req, res) => {
+  const scale = Number(req.query.scale || 100)
+  need(Number.isFinite(scale) && scale >= 75 && scale <= 200, 'Invalid ebook text size.')
+  res.set('Cache-Control', 'private, no-store').type('html')
+    .send(ebookPreview(get(req.params.book), req.params.section, scale))
+})
 app.get('/api/books/:book', (req, res) =>
   res.json(safeBook(get(req.params.book))),
 )
@@ -489,6 +526,8 @@ app.get('/api/books/:book/chapters/:chapter', (req, res) =>
 app.patch('/api/books/:book/chapters/:chapter', (req, res) => {
   const result = change(req.params.book, (book) => {
     const ch = findChapter(book, req.params.chapter)
+    if (req.body.baseTitle !== undefined)
+      need(req.body.baseTitle === ch.title, 'The chapter title changed. Review the latest revision before saving.', 409)
     if (req.body.html !== undefined)
       revise(ch, req.body.html, req.body.baseRevision)
     if (req.body.title !== undefined)

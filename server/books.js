@@ -67,6 +67,7 @@ export function cleanHtml(html, layout = false, preserveClasses = layout) {
       td: ['colspan', 'rowspan'],
       th: ['colspan', 'rowspan', 'scope'],
       ol: ['start'],
+      sup: ['data-footnote'],
     },
     allowedSchemes: ['https', 'http', 'mailto'],
     transformTags: {
@@ -162,6 +163,15 @@ function number(value, [min, max], fallback) {
     ? Math.min(max, Math.max(min, Number(value)))
     : fallback
 }
+function chapterTheme(theme) {
+  return {
+    align: ['left', 'center', 'right'].includes(theme.align) ? theme.align : 'left',
+    color: /^#[0-9a-f]{6}$/i.test(theme.color) ? theme.color : '#28271f',
+    size: number(theme.size, [1, 4], 2),
+    spacing: number(theme.spacing, [0, 3], 1),
+    rule: theme.rule === true,
+  }
+}
 export function designSettings(input = {}, previous = defaults) {
   const result = { ...previous }
   if (input.theme !== undefined) {
@@ -183,6 +193,12 @@ export function designSettings(input = {}, previous = defaults) {
   if (input.font !== undefined)
     result.font =
       string(input.font, 100).replace(/[^\p{L}\p{N}\s,-]/gu, '') || 'Georgia'
+  if (input.chapterTheme !== undefined)
+    result.chapterTheme = input.chapterTheme === null ? null : chapterTheme(input.chapterTheme)
+  if (Array.isArray(input.chapterThemes))
+    result.chapterThemes = input.chapterThemes.slice(0, 25)
+      .filter((item) => string(item?.name, 80).trim() && item.theme)
+      .map(({ name, theme }) => ({ name: string(name, 80).trim(), theme: chapterTheme(theme) }))
   if (input.css !== undefined) result.css = cleanCss(input.css)
   if (input.overrides && typeof input.overrides === 'object') {
     result.overrides = Object.fromEntries(
@@ -293,6 +309,8 @@ export const chapters = (book) =>
     title: ch.title,
     role: ch.role,
     revision: latest(ch).id,
+    volume: ch.volume || '',
+    part: ch.part || '',
   }))
 export function summary(book) {
   return {
@@ -496,17 +514,21 @@ export function safeBook(book) {
   }
 }
 export function saveOmegaBook({ metadata, dimensions, chapters: entries, assets, omega, archive }) {
+  return saveImportedBook(metadata, entries, assets, { dimensions, omega, archive })
+}
+
+export function saveImportedBook(metadata, entries, assets, { dimensions, omega, archive } = {}) {
   db.exec('BEGIN IMMEDIATE')
   try {
     const book = create({ ...metadata, design: dimensions }, false)
     book.chapters = entries.map(entry => chapter(entry.title, entry.role, entry.html, entry.omega))
-    book.omega = omega
+    if (omega) book.omega = omega
     const add = db.prepare('INSERT INTO assets VALUES(?,?,?,?)')
     for (const { bytes, ...info } of assets) {
       add.run(book.id, info.id, info.mime, bytes)
       book.assets.push(info)
     }
-    db.prepare('INSERT INTO omega_archives VALUES(?,?)').run(book.id, archive)
+    if (archive) db.prepare('INSERT INTO omega_archives VALUES(?,?)').run(book.id, archive)
     save(book)
     db.exec('COMMIT')
     return book

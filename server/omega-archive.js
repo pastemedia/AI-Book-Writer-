@@ -67,7 +67,7 @@ async function readEntry(zip, entry, remaining) {
   return buffer
 }
 
-function readZip(bytes) {
+export function readZip(bytes) {
   if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > maxPackageBytes) {
     throw packageError('Choose a ZIP or OBSTUDIO package under 8 MB.')
   }

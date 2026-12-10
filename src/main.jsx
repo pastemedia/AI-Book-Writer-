@@ -1,3 +1,5 @@
+import { chapterGroup, chapterThemeCss } from '../shared/chapter-theme.js'
+import { readDraft, storeDraft, clearDraft } from './offline-drafts.js'
 import { PrintGuideLegend, PrintGuideOverlay, PrintGuideToggle } from './PrintGuides.jsx'
 import { printGuides, snapToPrintGuide } from './print-guides.js'
 import { hasFrontCover } from '../shared/visual-layout.js'
@@ -61,7 +63,7 @@ const api = async (path, method = 'GET', body) => {
     const error = await res.json().catch(() => ({}))
     if (res.status === 401 && error.error === 'Sign in to AI Book Writer.')
       window.dispatchEvent(new Event('abw-session-expired'))
-    throw new Error(error.error || 'Request failed (' + res.status + ').')
+    throw Object.assign(new Error(error.error || 'Request failed (' + res.status + ').'), { status: res.status })
   }
   return res.json()
 }
@@ -95,6 +97,23 @@ const WrappedImage = Image.extend({
       },
     }
   },
+})
+const ManuscriptFootnote = Node.create({
+  name: 'manuscriptFootnote',
+  inline: true,
+  group: 'inline',
+  atom: true,
+  addAttributes() {
+    return {
+      text: {
+        default: '',
+        parseHTML: (element) => element.getAttribute('data-footnote') || '',
+        renderHTML: ({ text }) => ({ 'data-footnote': text }),
+      },
+    }
+  },
+  parseHTML: () => [{ tag: 'sup[data-footnote]' }],
+  renderHTML: ({ HTMLAttributes }) => ['sup', HTMLAttributes, '⁕'],
 })
 const semanticNodes = ['figure', 'figcaption'].map((tag) =>
   Node.create({
@@ -483,6 +502,7 @@ function App() {
               </p>
             </div>
             <div className="actions">
+              <Button icon={Upload} onClick={() => setModal('word')}>Import Word</Button>
               <Button icon={Upload} onClick={() => setModal('omega')}>
                 Import Omega project
               </Button>
@@ -659,6 +679,7 @@ function App() {
                   key={book.id + chapter}
                   book={book}
                   id={chapter}
+                  userId={user.id}
                   flushWriter={flushWriter}
                   report={report}
                   notify={notify}
@@ -688,6 +709,15 @@ function App() {
         hidden
         onChange={importBook}
       />
+      {modal === 'word' && (
+        <WordImport close={() => setModal('')} onImported={(result) => {
+          update(result)
+          setChapter(result.chapters[0]?.id || '')
+          setTab('Plan')
+          setModal('')
+          notify('Word manuscript imported')
+        }} />
+      )}
       {modal === 'omega' && (
         <OmegaImport
           close={() => setModal('')}
@@ -1254,8 +1284,11 @@ function Outline({ book, active, select, add, reorder }) {
       </div>
       <div className="outline-list">
         {book.chapters.map((ch, i) => (
+          <React.Fragment key={ch.id}>
+          {chapterGroup(ch) && chapterGroup(ch) !== chapterGroup(book.chapters[i - 1] || {}) && (
+            <h3 className="outline-group">{chapterGroup(ch)}</h3>
+          )}
           <div
-            key={ch.id}
             className={'outline-row ' + (ch.id === active ? 'selected' : '')}
             draggable
             onDragStart={(e) => {
@@ -1285,6 +1318,7 @@ function Outline({ book, active, select, add, reorder }) {
               <small>{roleNames[ch.role]}</small>
             </button>
           </div>
+          </React.Fragment>
         ))}
       </div>
       <button className="add-section" onClick={add}>
@@ -1308,6 +1342,122 @@ const labels = {
   description: 'Book description',
   keywords: 'Keywords',
   isbn: 'ISBN',
+}
+function WordImport({ close, onImported }) {
+  const [file, setFile] = useState(null)
+  const [title, setTitle] = useState('')
+  const [split, setSplit] = useState('1')
+  const [preview, setPreview] = useState(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  async function submit(action) {
+    setBusy(true)
+    setError('')
+    try {
+      const query = new URLSearchParams({ title, split })
+      const result = await fetch('/api/word/' + action + '?' + query, {
+        method: 'POST',
+        headers: { 'content-type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' },
+        body: file,
+      })
+      const data = await result.json()
+      if (!result.ok) throw new Error(data.error || 'Word import failed.')
+      if (action === 'inspect') setPreview(data)
+      else onImported(data)
+    } catch (error) {
+      setError(error.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Modal title="Import Word manuscript" close={close} locked={busy}>
+      {error && <p role="alert" className="notice">{error}</p>}
+      <label className="field">
+        <span>Word document (.docx, up to 8 MB)</span>
+        <input type="file" accept=".docx" disabled={busy} onChange={(event) => {
+          const next = event.target.files[0] || null
+          setFile(next)
+          setTitle(next?.name.replace(/\.docx$/i, '') || '')
+          setPreview(null)
+        }} />
+      </label>
+      <Field label="Book title" value={title} disabled={busy} onChange={(value) => {
+        setTitle(value)
+        setPreview(null)
+      }} />
+      <label className="field">
+        <span>Chapter breaks</span>
+        <select value={split} disabled={busy} onChange={(event) => {
+          setSplit(event.target.value)
+          setPreview(null)
+        }}>
+          <option value="1">Heading 1</option>
+          <option value="2">Heading 2</option>
+          <option value="none">Keep as one chapter</option>
+        </select>
+      </label>
+      {preview && (
+        <section>
+          <h3>Detected chapters</h3>
+          <ol className="word-import-sections">
+            {preview.sections.map((section, index) => <li key={index}>{section.title}</li>)}
+          </ol>
+          {preview.warnings.length > 0 && <details>
+            <summary>Import notes ({preview.warnings.length})</summary>
+            <ul>{preview.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
+          </details>}
+        </section>
+      )}
+      <div className="actions">
+        <Button disabled={!file || busy} onClick={() => submit('inspect')}>Review chapters</Button>
+        <Button kind="primary" disabled={!preview || busy} onClick={() => submit('import')}>
+          Create book from Word
+        </Button>
+      </div>
+    </Modal>
+  )
+}
+
+function ChapterGroups({ book, update, notify, report }) {
+  const [groups, setGroups] = useState({})
+  const [saving, setSaving] = useState(false)
+  async function save() {
+    setSaving(true)
+    try {
+      update(await api(path(book) + '/groups', 'PUT', {
+        groups: Object.entries(groups).map(([id, values]) => ({ id, ...values })),
+      }))
+      setGroups({})
+      notify('Chapter groups saved')
+    } catch (error) {
+      report(error)
+    } finally {
+      setSaving(false)
+    }
+  }
+  return (
+    <section className="card">
+      <h2>Volumes and parts</h2>
+      <p>Assign the same volume or part name to consecutive chapters to group them in the outline and published book.</p>
+      {book.chapters.filter((chapter) => chapter.role === 'chapter').map((chapter) => (
+        <fieldset key={chapter.id} className="chapter-group-fields" disabled={saving}>
+          <legend>{chapter.title}</legend>
+          <div className="form-grid">
+            {['volume', 'part'].map((key) => (
+              <Field key={key} label={key === 'volume' ? 'Volume' : 'Part'} maxLength={160}
+                value={groups[chapter.id]?.[key] ?? chapter[key]}
+                onChange={(value) => setGroups((previous) => ({
+                  ...previous,
+                  [chapter.id]: { volume: chapter.volume, part: chapter.part, ...previous[chapter.id], [key]: value },
+                }))} />
+            ))}
+          </div>
+        </fieldset>
+      ))}
+      <Button disabled={saving || !Object.keys(groups).length} onClick={save}>Save chapter groups</Button>
+    </section>
+  )
 }
 function Plan({ book, update, notify, report }) {
   const [form, setForm] = useState(book.meta)
@@ -1383,6 +1533,7 @@ function Plan({ book, update, notify, report }) {
           {fields(['outline', 'research', 'continuity', 'goals'], true)}
         </div>
       </section>
+      <ChapterGroups book={book} update={update} notify={notify} report={report} />
       <section className="card">
         <h2>Publishing metadata</h2>
         <div className="checks">
@@ -1410,11 +1561,13 @@ function Plan({ book, update, notify, report }) {
     </div>
   )
 }
-function Write({ book, id, flushWriter, report, notify, refresh }) {
+function Write({ book, id, userId, flushWriter, report, notify, refresh }) {
   const [chapter, setChapter] = useState(null)
   const [html, setHtml] = useState('')
   const [title, setTitle] = useState('')
   const [typing, setTyping] = useState(false)
+  const [note, setNote] = useState(null)
+  const [offlineConflict, setOfflineConflict] = useState(null)
   const [imageWrap, setImageWrap] = useState('inline')
   const [mode, setMode] = useState('Visual')
   const [saveState, setSaveState] = useState('Loading')
@@ -1427,11 +1580,13 @@ function Write({ book, id, flushWriter, report, notify, refresh }) {
   const lastError = useRef('')
   const draft = useRef(null)
   const endpoint = path(book) + '/chapters/' + id
+  const draftKey = userId + ':' + book.id + ':' + id
   const editor = useEditor(
     {
       extensions: [
         StarterKit,
         WrappedImage,
+        ManuscriptFootnote,
         TableKit,
         ...semanticNodes,
         semanticAttributes,
@@ -1439,6 +1594,11 @@ function Write({ book, id, flushWriter, report, notify, refresh }) {
       content: '',
       editorProps: {
         attributes: { class: 'manuscript', 'aria-label': 'Chapter manuscript' },
+        handleClickOn(_view, _pos, node, nodePos, _event, direct) {
+          if (!direct || node.type.name !== 'manuscriptFootnote') return false
+          setNote({ text: node.attrs.text, position: nodePos })
+          return true
+        },
       },
       onUpdate: ({ editor }) => setHtml(assetsInSource(editor.getHTML())),
     },
@@ -1465,7 +1625,18 @@ function Write({ book, id, flushWriter, report, notify, refresh }) {
     let alive = true
     api(endpoint)
       .then((data) => {
-        if (alive) loadChapter(data)
+        if (!alive) return
+        loadChapter(data)
+        const saved = readDraft(draftKey)
+        if (!saved) return
+        if (saved.revision === latest(data).id && (saved.baseTitle === undefined || saved.baseTitle === data.title)) {
+          setTitle(saved.title)
+          apply(saved.html)
+        } else if (saved.html === latest(data).html && saved.title === data.title) {
+          clearDraft(draftKey, saved)
+        } else {
+          setOfflineConflict(saved)
+        }
       })
       .catch(report)
     return () => {
@@ -1481,11 +1652,18 @@ function Write({ book, id, flushWriter, report, notify, refresh }) {
       return save(nextHtml, nextTitle)
     }
     const version = ++sequence.current
+    const snapshot = { html: nextHtml, title: nextTitle, revision: base.revision, baseTitle: base.title }
+    const stored = storeDraft(draftKey, snapshot)
+    if (!navigator.onLine) {
+      setSaveState(stored ? 'Saved on this device' : 'Offline · unsaved')
+      return stored
+    }
     setSaveState('Saving')
     const operation = api(endpoint, 'PATCH', {
       html: nextHtml,
       title: nextTitle,
       baseRevision: base.revision,
+      baseTitle: base.title,
     })
     pending.current = operation
     try {
@@ -1495,6 +1673,7 @@ function Write({ book, id, flushWriter, report, notify, refresh }) {
         html: latest(data).html,
         revision: latest(data).id,
       }
+      clearDraft(draftKey, snapshot)
       if (version === sequence.current) {
         setChapter(data)
         setSaveState('Saved')
@@ -1503,7 +1682,12 @@ function Write({ book, id, flushWriter, report, notify, refresh }) {
       if (nextTitle !== base.title) await refresh().catch(report)
       return true
     } catch (err) {
-      setSaveState('Unsaved')
+      if (err.status === 409) setOfflineConflict(snapshot)
+      if (err instanceof TypeError && stored) {
+        setSaveState('Saved on this device · sync pending')
+        return false
+      }
+      setSaveState(stored ? 'Draft saved on this device' : 'Unsaved')
       if (lastError.current !== err.message) {
         report(err)
         lastError.current = err.message
@@ -1526,8 +1710,13 @@ function Write({ book, id, flushWriter, report, notify, refresh }) {
       event.preventDefault()
       event.returnValue = ''
     }
+    const reconnect = () => {
+      if (hasChanges()) void save(draft.current.html, draft.current.title)
+    }
+    window.addEventListener('online', reconnect)
     window.addEventListener('beforeunload', warn)
     return () => {
+      window.removeEventListener('online', reconnect)
       flushWriter.current = null
       window.removeEventListener('beforeunload', warn)
     }
@@ -1539,6 +1728,7 @@ function Write({ book, id, flushWriter, report, notify, refresh }) {
       (current.current.html === html && current.current.title === title)
     )
       return
+    storeDraft(draftKey, { html, title, revision: current.current.revision, baseTitle: current.current.title })
     setSaveState('Editing')
     const timer = setTimeout(() => {
       void save(html, title)
@@ -1634,6 +1824,9 @@ function Write({ book, id, flushWriter, report, notify, refresh }) {
               >
                 Indian language typing
               </Button>
+              <Button type="button" disabled={!chapter} onClick={() => {
+                setNote({ text: '', position: null })
+              }}>Add footnote</Button>
               <select
                 aria-label="Insert manuscript block"
                 disabled={!chapter || !editor}
@@ -1760,6 +1953,44 @@ function Write({ book, id, flushWriter, report, notify, refresh }) {
           <span>HTML manuscript</span>
         </div>
       </section>
+      {note && (
+        <Modal title={note.position === null ? 'Add footnote' : 'Edit footnote'} close={() => setNote(null)}>
+          <Field label="Note text" area rows={5} maxLength={4000} value={note.text}
+            onChange={(text) => setNote({ ...note, text })} />
+          <div className="actions">
+            {note.position !== null && <Button onClick={() => {
+              editor.chain().focus().deleteRange({ from: note.position, to: note.position + 1 }).run()
+              setNote(null)
+            }}>Remove note</Button>}
+            <Button kind="primary" disabled={!note.text.trim()} onClick={() => {
+              const content = { type: 'manuscriptFootnote', attrs: { text: note.text.trim() } }
+              const target = note.position === null ? editor.state.selection.from
+                : { from: note.position, to: note.position + 1 }
+              editor.chain().focus().insertContentAt(target, content).run()
+              setNote(null)
+            }}>Save note</Button>
+          </div>
+        </Modal>
+      )}
+      {offlineConflict && (
+        <Modal title="Unsynced chapter draft" close={() => setOfflineConflict(null)}>
+          <p>The server chapter changed before this draft could sync. Copy your draft before loading the latest revision.</p>
+          <label className="field">
+            <span>Local draft HTML</span>
+            <textarea readOnly rows={8} value={offlineConflict.html} />
+          </label>
+          <div className="actions">
+            <Button onClick={() => {
+              navigator.clipboard.writeText(offlineConflict.html).then(() => notify('Draft copied')).catch(report)
+            }}>Copy local draft</Button>
+            <Button onClick={() => api(endpoint).then((data) => {
+              clearDraft(draftKey, offlineConflict)
+              loadChapter(data)
+              setOfflineConflict(null)
+            }).catch(report)}>Discard local draft and load server</Button>
+          </div>
+        </Modal>
+      )}
       {typing && (
         <Modal title="Indian language typing" close={() => setTyping(false)}>
           <IndicTyping
@@ -1991,6 +2222,63 @@ function Review({ book, close, update, report, notify }) {
 }
 
 const VisualLayoutBuilder = lazy(() => import('./VisualLayoutBuilder.jsx'))
+
+const defaultChapterTheme = { align: 'left', color: '#28271f', size: 2, spacing: 1, rule: false }
+function ChapterTheme({ value, onChange, presets, onPresets }) {
+  const [presetName, setPresetName] = useState('')
+  const theme = value || defaultChapterTheme
+  const set = (key, value) => onChange({ ...theme, [key]: value })
+  return (
+    <details className="chapter-theme">
+      <summary>Chapter heading theme</summary>
+      <div className="chapter-theme-sample">
+        <style>{chapterThemeCss({
+          ...theme, size: Math.max(1, Math.min(4, Number(theme.size) || 2)),
+          spacing: Math.max(0, Math.min(3, Number(theme.spacing) || 0)),
+        }, '.chapter-theme-sample p')}</style>
+        <p>Chapter title</p>
+      </div>
+      <div className="form-grid">
+        <label className="field">
+          <span>Heading alignment</span>
+          <select value={theme.align} onChange={(event) => set('align', event.target.value)}>
+            <option value="left">Left</option><option value="center">Center</option><option value="right">Right</option>
+          </select>
+        </label>
+        <Field label="Heading color" type="color" value={theme.color} onChange={(color) => set('color', color)} />
+        <Field label="Heading scale (em)" type="number" min="1" max="4" step=".1"
+          value={theme.size} onChange={(size) => set('size', size)} />
+        <Field label="Space below (em)" type="number" min="0" max="3" step=".1"
+          value={theme.spacing} onChange={(spacing) => set('spacing', spacing)} />
+      </div>
+      <label className="chapter-theme-rule">
+        <input type="checkbox" checked={theme.rule} onChange={(event) => set('rule', event.target.checked)} />
+        Rule below heading
+      </label>
+      {presets.length > 0 && (
+        <label className="field">
+          <span>Apply saved heading theme</span>
+          <select value="" onChange={(event) => {
+            if (event.target.value) onChange(presets[Number(event.target.value)].theme)
+          }}>
+            <option value="">Choose a theme</option>
+            {presets.map(({ name }, index) => <option key={name} value={index}>{name}</option>)}
+          </select>
+        </label>
+      )}
+      <Field label="New theme name" maxLength={80} value={presetName} onChange={setPresetName} />
+      <div className="actions">
+        <Button disabled={!presetName.trim() || presets.length >= 25 ||
+          presets.some(({ name }) => name === presetName.trim())}
+          onClick={() => {
+            onPresets([...presets, { name: presetName.trim(), theme }])
+            setPresetName('')
+          }}>Add to saved themes</Button>
+        <Button disabled={!value} onClick={() => onChange(null)}>Use default headings</Button>
+      </div>
+    </details>
+  )
+}
 
 function Design({ book, update, report, notify }) {
   const [builderOpen, setBuilderOpen] = useState(false)
@@ -3176,6 +3464,8 @@ function Design({ book, update, report, notify }) {
                     {bookTemplates[design.theme].description}
                   </p>
                 )}
+                <ChapterTheme value={design.chapterTheme} onChange={(value) => tweak('chapterTheme', value)}
+                  presets={design.chapterThemes || []} onPresets={(value) => tweak('chapterThemes', value)} />
                 <div className="form-grid">
                   {[
                     ['width', 'Trim width (mm)'],
@@ -3322,6 +3612,7 @@ const exportsInfo = [
     'Editable HTML',
     'Standalone print pages, chapter HTML, CSS, and linked assets.',
   ],
+  ['docx', 'Microsoft Word', 'Editable manuscript with chapter headings, text, and notes.'],
   ['pdf', 'Interior PDF proof', 'Typeset pages at the selected trim size.'],
   [
     'epub',
@@ -3345,6 +3636,43 @@ const exportsInfo = [
     'Interior proof, available cover files, metadata, and preflight.',
   ],
 ]
+function EbookPreview({ book }) {
+  const [chapter, setChapter] = useState(book.chapters[0]?.id || '')
+  const [device, setDevice] = useState('phone')
+  const [scale, setScale] = useState(100)
+  const sizes = { phone: [360, 620], reader: [450, 650], tablet: [720, 630] }
+  const [width, height] = sizes[device]
+  if (!chapter) return null
+  return (
+    <details className="card ebook-preview">
+      <summary>Ebook preview</summary>
+      <div className="form-grid">
+        <label className="field">
+          <span>Preview chapter</span>
+          <select value={chapter} onChange={(event) => setChapter(event.target.value)}>
+            {book.chapters.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
+          </select>
+        </label>
+        <label className="field">
+          <span>Device width</span>
+          <select value={device} onChange={(event) => setDevice(event.target.value)}>
+            <option value="phone">Phone · 360 px</option>
+            <option value="reader">E-reader · 450 px</option>
+            <option value="tablet">Tablet · 720 px</option>
+          </select>
+        </label>
+        <label className="field">
+          <span>Text size · {scale}%</span>
+          <input type="range" min="75" max="200" step="5" value={scale}
+            onChange={(event) => setScale(Number(event.target.value))} />
+        </label>
+      </div>
+      <iframe title="Reflowable ebook preview" sandbox="" loading="lazy"
+        style={{ width, height }} src={'/api' + path(book) + '/ebook-preview/' + chapter + '?scale=' + scale} />
+    </details>
+  )
+}
+
 function Publish({ book, report }) {
   const [layout, setLayout] = useState(null)
   const [platform, setPlatform] = useState(
@@ -3427,6 +3755,7 @@ function Publish({ book, report }) {
           <p>Download production files for your chosen publishing platform.</p>
         </div>
       </div>
+      <EbookPreview book={book} />
       <section className="card preflight">
         <div className="card-head">
           <h2>Edition preflight</h2>
