@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import { resolve } from 'node:path'
 
 export default defineConfig({
   plugins: [react()],
@@ -8,6 +9,7 @@ export default defineConfig({
   },
   build: {
     rolldownOptions: {
+      input: { workspace: resolve('index.html'), welcome: resolve('welcome.html') },
       output: {
         codeSplitting: {
           groups: [

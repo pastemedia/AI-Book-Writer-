@@ -642,8 +642,11 @@ app.get('/api/books/:book/export/:format', async (req, res) => {
 app.use('/api', (_req, res) =>
   res.status(404).json({ error: 'Endpoint not found.' }),
 )
-app.use(express.static(resolve('dist')))
-app.get('/', (_req, res) => res.sendFile(resolve('dist/index.html')))
+app.get('/', (_req, res) => res.sendFile(resolve('dist/welcome.html')))
+app.get('/app', (_req, res) => res.sendFile(resolve('dist/index.html')))
+app.get('/welcome.html', (_req, res) => res.redirect(301, '/'))
+app.get('/index.html', (_req, res) => res.redirect(301, '/app'))
+app.use(express.static(resolve('dist'), { index: false }))
 app.use((error, _req, res, _next) => {
   if (!error.status || error.status >= 500) console.error(error)
   if (!res.headersSent)

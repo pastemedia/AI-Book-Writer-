@@ -2,7 +2,7 @@
 
 AI Book Writer is an author workspace for planning, writing, designing, and preparing books for publication. Manuscript chapters use semantic HTML. Print layouts support editable pages, master pages, and linked assets.
 
-[Open the hosted workspace](https://writer.omegaoffsetprinters.in/) · [Deployment guide](DEPLOYMENT.md) · [Roadmap](docs/ROADMAP.md)
+[Project site](https://writer.omegaoffsetprinters.in/) · [Open the hosted workspace](https://writer.omegaoffsetprinters.in/app) · [Deployment guide](DEPLOYMENT.md) · [Roadmap](docs/ROADMAP.md)
 
 ## What you can do
 
@@ -24,7 +24,7 @@ cp .env.example .env
 npm start
 ```
 
-On PowerShell, use `Copy-Item .env.example .env` in place of `cp .env.example .env`. Open [localhost:3000](http://localhost:3000) and use the local development owner. Set `CHROMIUM_PATH` to the absolute path of your browser executable if needed. For frontend development, run `npm run dev` in a second terminal. Vite proxies API requests to port 3000.
+On PowerShell, use `Copy-Item .env.example .env` in place of `cp .env.example .env`. Open [localhost:3000/app](http://localhost:3000/app) and use the local development owner. Set `CHROMIUM_PATH` to the absolute path of your browser executable if needed. For frontend development, run `npm run dev` in a second terminal. Vite proxies API requests to port 3000.
 
 Choose a **Book template** in **New book** to start with a suggested trim, typography, and editable sections. For an existing book, choose **Design → Interior → Interior style** and save to apply the template’s typography and styling while keeping the book’s sections, trim, and custom CSS.
 
