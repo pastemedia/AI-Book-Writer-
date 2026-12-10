@@ -2453,13 +2453,6 @@ function Design({ book, update, report, notify }) {
       : design.height - design.top - design.bottom
     return (
       <section className="stage design-stage builder-stage">
-        <header className="builder-title">
-          <h1>Visual Layout Builder</h1>
-          <p>
-            {canCover ? 'Cover · ' + panel : 'Print page ' + (index + 1)} ·{' '}
-            {Number(width.toFixed(1))} × {Number(height.toFixed(1))} mm
-          </p>
-        </header>
         <Suspense
           fallback={<p role="status">Loading visual layout builder…</p>}
         >
@@ -2468,6 +2461,7 @@ function Design({ book, update, report, notify }) {
             width={Math.max(1, width)}
             height={Math.max(1, height)}
             current={current}
+            artboardLabel={canCover ? `Cover · ${panel}` : `Print page ${index + 1}`}
             onSave={saveBuilder}
             onClose={() => setBuilderOpen(false)}
           />

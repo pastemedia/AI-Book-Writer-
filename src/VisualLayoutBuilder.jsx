@@ -1,4 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
+import {
+  AlignLeft, ArrowLeft, BookOpenText, Check, Columns2, FileText, Heading,
+  Image, Layers, LayoutPanelTop, List, Maximize, Minus, Plus, Quote,
+  Redo2, SeparatorHorizontal, SlidersHorizontal, Trash2, Undo2,
+} from 'lucide-react'
 import grapesjs from 'grapesjs'
 import 'grapesjs/dist/css/grapes.min.css'
 import mayek from '@fontsource/noto-sans-meetei-mayek/files/noto-sans-meetei-mayek-meetei-mayek-400-normal.woff2?url'
@@ -6,26 +11,50 @@ import bengali from '@fontsource/noto-sans-bengali/files/noto-sans-bengali-benga
 import { visualLayoutStyle } from '../shared/visual-layout.js'
 
 const blocks = [
-  ['heading', 'Heading', '<h2>Section heading</h2>'],
-  ['paragraph', 'Paragraph', '<p>Write your text here.</p>'],
+  ['heading', 'Heading', Heading, '<h2>Section heading</h2>'],
+  ['paragraph', 'Paragraph', AlignLeft, '<p>Write your text here.</p>'],
   [
     'columns',
     'Two columns',
+    Columns2,
     '<div class="layout-columns"><div class="layout-column"><p>First column</p></div><div class="layout-column"><p>Second column</p></div></div>',
   ],
   [
     'quote',
     'Pull quote',
+    Quote,
     '<blockquote class="layout-quote">Add a quotation.</blockquote>',
   ],
   [
     'callout',
     'Callout',
+    LayoutPanelTop,
     '<section class="layout-callout"><h3>Key takeaway</h3><p>Add a note.</p></section>',
   ],
-  ['divider', 'Divider', '<hr>'],
-  ['list', 'List', '<ul><li>First item</li><li>Second item</li></ul>'],
+  ['divider', 'Divider', SeparatorHorizontal, '<hr>'],
+  ['list', 'List', List, '<ul><li>First item</li><li>Second item</li></ul>'],
 ]
+const starterLayouts = [
+  [
+    'Chapter opener',
+    BookOpenText,
+    '<section><p>CHAPTER ONE</p><h1>Chapter title</h1><hr><p>Open your chapter here.</p></section>',
+  ],
+  [
+    'Title page',
+    FileText,
+    '<section style="text-align:center;padding:18% 8%"><h1>Book title</h1><p>Subtitle</p><hr><p>Author name</p></section>',
+  ],
+]
+
+const libraries = [
+  ['Blocks', LayoutPanelTop],
+  ['Layers', Layers],
+  ['Images', Image],
+]
+
+const initialHistory = { undo: false, redo: false, dirty: false }
+
 const encode = (value) =>
   String(value ?? '').replace(
     /[&<>"']/g,
@@ -55,6 +84,7 @@ export default function VisualLayoutBuilder({
   width,
   height,
   current,
+  artboardLabel,
   onSave,
   onClose,
 }) {
@@ -67,6 +97,11 @@ export default function VisualLayoutBuilder({
   const [ready, setReady] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [library, setLibrary] = useState('Blocks')
+  const [selection, setSelection] = useState('')
+  const [history, setHistory] = useState(initialHistory)
+  const [zoom, setZoom] = useState(100)
+  const [fit, setFit] = useState(true)
   const assetPath = '/api/books/' + book.id + '/assets/'
   useEffect(() => {
     const fontStyle = `@font-face{font-family:'Noto Sans Meetei Mayek';src:url('${new URL(mayek, location.origin).href}') format('woff2');unicode-range:U+AAE0-AAFF,U+ABC0-ABFF}
@@ -94,11 +129,13 @@ export default function VisualLayoutBuilder({
             name: 'Typography',
             open: true,
             buildProps: [
+              'font-family',
               'font-size',
               'font-weight',
               'line-height',
               'color',
               'text-align',
+              'letter-spacing',
             ],
           },
           {
@@ -140,14 +177,23 @@ export default function VisualLayoutBuilder({
           name: item.name,
         })),
       },
-      blockManager: {
-        blocks: blocks.map(([id, label, content]) => ({ id, label, content })),
-      },
     })
     editor.current = instance
     const protect = () => prepareFrame(instance.Canvas.getDocument(), style)
     instance.on('canvas:frame:load:head', protect)
     instance.on('canvas:frame:load:body', protect)
+    const syncHistory = () =>
+      setHistory({
+        undo: instance.UndoManager.hasUndo(),
+        redo: instance.UndoManager.hasRedo(),
+        dirty: Boolean(instance.getDirtyCount()),
+      })
+    const syncSelection = () => {
+      const selected = instance.getSelected()
+      setSelection(selected ? selected.getName() : '')
+    }
+    instance.on('update undo redo', syncHistory)
+    instance.on('component:selected component:deselected', syncSelection)
     instance.on('load', () => {
       protect()
       // Rehydrate the saved project from canonical, sanitized artboard markup.
@@ -167,7 +213,9 @@ export default function VisualLayoutBuilder({
         )
         instance.setStyle(current.css || '')
       }
+      instance.UndoManager.clear()
       instance.clearDirtyCount()
+      syncHistory()
       setReady(true)
     })
     return () => {
@@ -175,6 +223,30 @@ export default function VisualLayoutBuilder({
       instance.destroy()
     }
   }, [])
+  useEffect(() => {
+    if (!ready || !fit) return
+    const instance = editor.current
+    const viewport = instance.Canvas.getElement()
+    const resize = () => {
+      instance.Canvas.fitViewport({
+        gap: 24,
+        zoom: (scale) => Math.max(10, Math.min(100, Math.floor(scale))),
+      })
+      setZoom(instance.Canvas.getZoom())
+    }
+    const observer = new ResizeObserver(resize)
+    observer.observe(viewport)
+    resize()
+    return () => observer.disconnect()
+  }, [ready, fit])
+
+  function changeZoom(amount) {
+    const percent = Math.max(10, Math.min(150, zoom + amount))
+    setFit(false)
+    editor.current.Canvas.fitViewport({ zoom: percent })
+    setZoom(percent)
+  }
+
   function cancel() {
     if (
       !editor.current?.getDirtyCount() ||
@@ -249,108 +321,135 @@ export default function VisualLayoutBuilder({
       setSaving(false)
     }
   }
+  function insertImage(image) {
+    insert(
+      `<figure><img src="${assetPath + image.id}" alt="${encode(image.alt)}"><figcaption>${encode(image.name)}</figcaption></figure>`,
+    )
+  }
+
+  function blockTile(key, label, Icon, html) {
+    return (
+      <button
+        key={key}
+        type="button"
+        disabled={!ready || saving}
+        onPointerDown={beginBlock}
+        onPointerUp={(event) => endBlock(event, html)}
+        onPointerCancel={() => {
+          blockDrag.current = null
+          dragged.current = false
+        }}
+        onClick={(event) => {
+          if (!dragged.current || event.detail === 0) insert(html)
+          dragged.current = false
+        }}
+      >
+        <Icon size={18} aria-hidden="true" />
+        {label}
+      </button>
+    )
+  }
+
   return (
     <div className="visual-builder">
-      <div className="builder-toolbar">
-        <div className="actions">
-          <button
-            className="button"
-            disabled={!ready || saving}
-            onClick={() => editor.current?.UndoManager.undo()}
-          >
-            Undo
+      <header className="builder-toolbar">
+        <div className="builder-heading">
+          <button className="builder-icon" onClick={cancel} disabled={saving}
+            aria-label="Back to book layout" title="Back to book layout">
+            <ArrowLeft size={19} />
           </button>
-          <button
-            className="button"
-            disabled={!ready || saving}
-            onClick={() => editor.current?.UndoManager.redo()}
-          >
-            Redo
+          <div>
+            <h1>Visual Layout Builder</h1>
+            <p>{artboardLabel} · {Number(width.toFixed(1))} × {Number(height.toFixed(1))} mm</p>
+          </div>
+        </div>
+        <div className="builder-tools">
+          <button className="builder-icon" aria-label="Undo" title="Undo"
+            disabled={!ready || saving || !history.undo}
+            onClick={() => editor.current.UndoManager.undo()}>
+            <Undo2 size={18} />
           </button>
-          <button
-            className="button"
-            disabled={!ready || saving}
-            onClick={() => editor.current?.getSelected()?.remove()}
-          >
-            Remove selected
+          <button className="builder-icon" aria-label="Redo" title="Redo"
+            disabled={!ready || saving || !history.redo}
+            onClick={() => editor.current.UndoManager.redo()}>
+            <Redo2 size={18} />
+          </button>
+          <button className="builder-icon" aria-label="Remove selected" title="Remove selected"
+            disabled={!ready || saving || !selection}
+            onClick={() => editor.current.getSelected()?.remove()}>
+            <Trash2 size={17} />
           </button>
         </div>
-        <div className="actions">
-          <button className="button" onClick={cancel} disabled={saving}>
-            Cancel
-          </button>
-          <button
-            className="button primary"
-            disabled={!ready || saving}
-            onClick={save}
-          >
+        <div className="builder-save">
+          {ready && <span role="status">{history.dirty ? 'Unsaved changes' : 'No unsaved changes'}</span>}
+          <button className="button primary" disabled={!ready || saving} onClick={save}>
+            <Check size={16} aria-hidden="true" />
             {saving ? 'Saving…' : 'Save artboard'}
           </button>
         </div>
-      </div>
-      {error && (
-        <p className="notice" role="alert">
-          {error}
-        </p>
-      )}
+      </header>
+      {error && <p className="notice" role="alert">{error}</p>}
       <div className="builder-grid" aria-busy={!ready}>
-        <aside className="builder-sidebar">
-          <h3>Blocks</h3>
-          <div className="block-tiles">
-            {blocks.map(([key, label, html]) => (
-              <button
-                key={key}
-                type="button"
-                disabled={!ready}
-                onPointerDown={beginBlock}
-                onPointerUp={(event) => endBlock(event, html)}
-                onPointerCancel={() => {
-                  blockDrag.current = null
-                  dragged.current = false
-                }}
-                onClick={(event) => {
-                  if (!dragged.current || event.detail === 0) insert(html)
-                  dragged.current = false
-                }}
-              >
+        <aside className="builder-sidebar builder-library" aria-label="Artboard library">
+          <div className="builder-library-nav" aria-label="Library views" role="group">
+            {libraries.map(([label, Icon]) => (
+              <button key={label} type="button" aria-pressed={library === label}
+                onClick={() => setLibrary(label)}>
+                <Icon size={16} aria-hidden="true" />
                 {label}
               </button>
             ))}
           </div>
-          <label className="field">
-            <span>Insert book image</span>
-            <select
-              value=""
-              disabled={!ready || !book.assets.length}
-              onChange={(event) => {
-                const image = book.assets.find(
-                  (item) => item.id === event.target.value,
-                )
-                if (image)
-                  insert(
-                    `<figure><img src="${assetPath + image.id}" alt="${encode(image.alt)}"><figcaption>${encode(image.name)}</figcaption></figure>`,
-                  )
-              }}
-            >
-              <option value="">
-                {book.assets.length
-                  ? 'Choose an image'
-                  : 'Upload images in Assets'}
-              </option>
-              {book.assets.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <h3>Layers</h3>
-          <div ref={layers} />
+          <div className="builder-library-panel" hidden={library !== 'Blocks'}>
+            <h2>Elements</h2>
+            <p>Click to insert or drag onto the page.</p>
+            <div className="builder-blocks">{blocks.map((block) => blockTile(...block))}</div>
+            <h2>Starter layouts</h2>
+            <div className="builder-blocks builder-starters">
+              {starterLayouts.map(([label, Icon, html]) => blockTile(label, label, Icon, html))}
+            </div>
+          </div>
+          <div className="builder-library-panel" hidden={library !== 'Layers'}>
+            <h2>Layer order</h2>
+            <div ref={layers} />
+          </div>
+          <div className="builder-library-panel" hidden={library !== 'Images'}>
+            <h2>Book images</h2>
+            {book.assets.length ? (
+              <div className="builder-images">
+                {book.assets.map((image) => (
+                  <button key={image.id} type="button" disabled={!ready || saving}
+                    onClick={() => insertImage(image)} title={image.name}>
+                    <img src={assetPath + image.id} alt="" loading="lazy" />
+                    <span>{image.name}</span>
+                  </button>
+                ))}
+              </div>
+            ) : <p>Upload images under Design → Assets to use them here.</p>}
+          </div>
         </aside>
-        <div className="builder-canvas" ref={shell} />
-        <aside className="builder-sidebar">
-          <h3>Element styles</h3>
-          <div ref={styles} />
+        <div className="builder-workspace">
+          <div className="builder-canvas" ref={shell} />
+          <footer className="builder-canvas-controls" aria-label="Canvas zoom">
+            <button className="builder-icon" title="Zoom out" aria-label="Zoom out"
+              disabled={!ready || zoom <= 10} onClick={() => changeZoom(-10)}>
+              <Minus size={16} />
+            </button>
+            <output aria-label="Zoom level">{zoom}%</output>
+            <button className="builder-icon" title="Zoom in" aria-label="Zoom in"
+              disabled={!ready || zoom >= 150} onClick={() => changeZoom(10)}>
+              <Plus size={16} />
+            </button>
+            <button className="builder-fit" aria-pressed={fit} disabled={!ready}
+              onClick={() => setFit(true)}>
+              <Maximize size={14} aria-hidden="true" /> Fit page
+            </button>
+          </footer>
+        </div>
+        <aside className="builder-sidebar builder-inspector" aria-label="Element inspector">
+          <h2><SlidersHorizontal size={16} aria-hidden="true" /> Inspector</h2>
+          <p className="builder-selection">{selection || 'Select an element on the page or in Layers to edit its styles.'}</p>
+          <div ref={styles} hidden={!selection} />
         </aside>
       </div>
     </div>
