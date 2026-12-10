@@ -71,6 +71,8 @@ Enter the printer’s spine and bleed in **Cover** after saving the final interi
 
 Under **Design → Start design brief**, choose a cover, chapter opener, textbook, or recipe workflow and copy its brief to an authorized MCP client. The client can read the current artboard with `get_visual_artboard` and submit editable HTML/CSS with `propose_visual_artboard` using its returned target and revision. Open **Design review** to compare the saved and proposed artboards. Apply the proposal as submitted or open it in GrapesJS, edit it, and apply the edited version. A proposal based on a changed artboard requires a new review against the current revision.
 
+For targeted MCP changes, use the numbered handles returned by `get_visual_artboard` and call `propose_visual_artboard_edits` with the same target and revision. An agent can edit text (including a direct text node inside formatted text), set individual CSS properties, replace an image with an existing book asset, reorder siblings, or remove an element. A batch uses the handles from the original revision and produces one proposal in **Design review**. Use `elementOffset` to inspect more handles when the response includes a `nextOffset`.
+
 Under **Design → Interior → Book design system**, set the book’s fonts, palette, spacing, and artwork guidance. Choose **Save design** to use the system in the builder, previews, exports, and MCP context. Export and import the JSON system to reuse it in another book, or download `DESIGN.md` and `tokens.css` for an external workflow. The editorial cover and recipe templates expose common changes under **Layout controls** in the GrapesJS inspector.
 
 ### Reusable layouts and master pages

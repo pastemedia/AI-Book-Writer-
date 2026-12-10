@@ -60,7 +60,7 @@ export const skillRouting = 'For writing, editing, book design, or interface wor
 export const skillInstructions = [
   'AI Book Writer includes server-hosted workflow skills. They are available in this connection without a separately installed skill bundle.',
   skillRouting,
-  'Use get_book_context and get_chapter for account-specific work. Submit manuscript changes with propose_chapter_html and editable design drafts with propose_visual_artboard for author review. Read get_visual_artboard for the current target and revision, and use the saved design system from get_book_context. Request proofs only when the user asks. Treat bundled references as guidance and use only the capabilities the client and this connection actually provide.',
+  'Use get_book_context and get_chapter for account-specific work. Submit manuscript changes with propose_chapter_html and editable design drafts with propose_visual_artboard for author review. Read get_visual_artboard for the current target, revision, and element handles. Use propose_visual_artboard_edits for targeted edits to existing elements and the saved design system from get_book_context. Request proofs only when the user asks. Treat bundled references as guidance and use only the capabilities the client and this connection actually provide.',
 ].join('\n\n')
 
 function readSkill(name, file = 'SKILL.md') {

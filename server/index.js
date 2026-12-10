@@ -1,3 +1,4 @@
+import { artboardEdits, editArtboardSource, inspectArtboardElements } from './artboard-edit.js'
 import { prepareArtboardSource } from './artboard-source.js'
 import { designBrief } from '../shared/design-system.js'
 import {
@@ -299,18 +300,20 @@ function mcpServer() {
   )
   tool(
     'get_visual_artboard',
-    'Read the saved editable artboard and the revision and target needed for a design proposal.',
-    { bookId: uuid, target: artboardReadTarget },
-    async ({ bookId, target }) => {
+    'Read a saved artboard, its revision, and numbered element handles for targeted edits. Pass elements.nextOffset as elementOffset to inspect more elements.',
+    { bookId: uuid, target: artboardReadTarget, elementOffset: z.number().int().nonnegative().optional() },
+    async ({ bookId, target, elementOffset }) => {
       const book = get(bookId)
       const page = target.kind === 'page'
         ? (await paginate(book)).pages[target.number - 1] : null
       if (target.kind === 'page') need(page, 'Page unavailable.', 404)
       const resolved = page ? { kind: 'page', pageKey: page.key } : target
+      const snapshot = artboardSnapshot(book, resolved)
       return {
         target,
         proposalTarget: resolved,
-        ...artboardSnapshot(book, resolved),
+        ...snapshot,
+        elements: inspectArtboardElements(snapshot.artboard, elementOffset),
         designSystem: book.design.designSystem || null,
         ...(page && { pageKey: page.key, sectionTitle: page.title, inheritedMaster: page.master || null }),
         ...(target.kind === 'master' && {
@@ -335,6 +338,28 @@ function mcpServer() {
       return change(bookId, (book) => {
         checkPageBaseline(book, baseline)
         return designProposalSummary(proposeArtboard(book, input))
+      }).out
+    },
+    false,
+  )
+  tool(
+    'propose_visual_artboard_edits',
+    'Submit targeted edits to a saved artboard for author review. Call get_visual_artboard first and use its proposalTarget, revision, and element handles. Edit text or CSS, replace an image with a book asset, move between siblings, or remove an element. All handles refer to the saved revision, including after moves in a batch.',
+    {
+      bookId: uuid,
+      target: proposalTarget,
+      baseRevision: z.string().regex(/^[0-9a-f]{64}$/),
+      operations: artboardEdits,
+      note: z.string().max(2000).optional(),
+    },
+    async ({ bookId, operations, ...input }) => {
+      const baseline = await artboardPageBaseline(bookId, input.target)
+      return change(bookId, (book) => {
+        checkPageBaseline(book, baseline)
+        const snapshot = artboardSnapshot(book, input.target)
+        need(snapshot.revision === input.baseRevision, 'The artboard changed. Reload it before proposing edits.', 409)
+        const source = editArtboardSource(snapshot.artboard, operations, book.assets)
+        return designProposalSummary(proposeArtboard(book, { ...input, source }))
       }).out
     },
     false,
